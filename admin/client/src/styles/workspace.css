@@ -1,0 +1,63 @@
+/* Navigation and list controls shared across the workspace. */
+.search-icon {
+  flex: none;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.pagination span { color: var(--text); font: .82rem/1.5 var(--sans); font-variant-numeric: tabular-nums; }
+.toolbar .search-field, .toolbar .search-field input { min-width: 0; }
+.toolbar.paper-strip { flex-wrap: wrap; }
+.toolbar .search-field { flex: 1 1 220px; }
+.toolbar .filter-tabs { flex-wrap: wrap; }
+.toolbar .compact-select { font: .82rem/1.5 var(--sans); }
+.dashboard-page .stat-card p, .editorial-resource-list .story-number { color: var(--photo-caption); }
+.dashboard-page .stat-card h2, .editorial-resource-list .status-pill { font-size: .82rem; }
+.editorial-resource-link .editorial-resource-meta { flex-wrap: wrap; }
+.page-header .eyebrow, .login-page .eyebrow, .card-heading > div > span,
+.panel-heading p, .writing-toolbar > div:first-child > span { color: var(--accent-label); }
+.page-header .page-description { color: var(--photo-caption); }
+.editor-page .writing-toolbar > div:first-child > span { font-size: .72rem; }
+.tag-row, .post-resource-row .tag { max-width: 100%; overflow-wrap: anywhere; }
+.editorial-resource-title, .editorial-resource-detail { overflow-wrap: anywhere; }
+.image-card footer { flex-wrap: wrap; gap: 6px; }
+.image-card footer .image-card-action { min-height: 38px; padding-inline: 9px; font: .78rem/1.4 var(--sans); white-space: nowrap; }
+.settings-menu, .appearance-panel { max-height: calc(100dvh - 100px); overflow-y: auto; overscroll-behavior: contain; }
+@media (min-width: 981px) {
+  .login-page > .login-editorial, .login-page > .login-panel { min-height: calc(100svh - 108px); }
+}
+@media (max-width: 980px) {
+  .login-page > .login-editorial { min-height: clamp(260px, 35svh, 420px); }
+  .login-page .login-lead { margin: 36px 0 8px; }
+  .login-page .edition-seal { margin-bottom: 16px; }
+  .login-page .login-panel { padding-block: 24px; }
+}
+@media (max-width: 760px) {
+  .toolbar.paper-strip { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; justify-items: stretch; gap: 10px; }
+  .page-header .page-actions { width: 100%; }
+  .dashboard-page .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dashboard-page .stat-card { padding: 14px; min-height: 0; }
+  .dashboard-page .stat-card:nth-child(odd) { border-right: 1px solid var(--line); }
+  .dashboard-page .stat-card:nth-child(n+3) { border-bottom: none; }
+  .dashboard-page .stat-card > strong { font-size: clamp(1.65rem, 7.6vw, 2.2rem); }
+  .dashboard-page .stat-card p { font: .78rem/1.5 var(--sans); }
+  .dashboard-page .stat-index { top: 12px; right: 12px; }
+  .toolbar .search-field, .toolbar .filter-tabs, .toolbar .compact-select { width: 100%; }
+  .toolbar .compact-select .blog-select { min-width: 0; }
+  .toolbar .filter-tabs button { flex: 1 1 auto; }
+  .search-field input, .field input, .field textarea { font-size: 1rem; }
+  .pagination { gap: 6px; justify-content: space-between; }
+  .pagination span { font-size: .78rem; }
+  .pagination button { padding-inline: 10px; }
+}
+@media (max-width: 370px) {
+  .pagination span { order: -1; flex: 0 0 100%; text-align: center; }
+}

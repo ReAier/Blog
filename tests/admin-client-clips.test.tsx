@@ -26,7 +26,6 @@ function clip(slug: string, language: string): ClipSummary {
     language,
     file: `${slug}.${language === 'cpp' ? 'cpp' : 'ts'}`,
     updatedAt: '2026-08-15',
-    revision: `${slug}-revision`,
   };
 }
 
@@ -74,7 +73,10 @@ describe('clipboard list', () => {
     fireEvent.click(select);
     fireEvent.click(screen.getByRole('option', { name: 'C / C++' }));
 
-    await waitFor(() => expect(apiMocks.listClips).toHaveBeenLastCalledWith({ query: '', language: 'cpp' }));
+    await waitFor(() => expect(apiMocks.listClips).toHaveBeenLastCalledWith(
+      { query: '', language: 'cpp', page: 1 },
+      expect.any(AbortSignal),
+    ));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'typescript sample' })).not.toBeInTheDocument());
 
     fireEvent.click(select);

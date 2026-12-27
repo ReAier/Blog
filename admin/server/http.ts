@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
-import { stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import type { FastifyRequest } from 'fastify';
-import sharp from 'sharp';
+import type { ImageService } from './images/service';
 import type { ClipDocument, PostDocument } from '../shared/content-types';
 import type { AdminPermission, AdminRole } from './auth/admin-keys';
 import type { AdminConfig } from './config';
-import type { ContentRepository } from './content/repository';
+import type { ClipIndexEntry } from './content/clips';
+import { listImageFiles } from './content/images';
+import { mapContentFiles } from './content/storage';
 import { ContentValidationError } from './content/errors';
 import { resolveContentPath } from './content/paths';
 import { combinedClipRevision } from './content/transactions';
@@ -96,6 +98,14 @@ export function presentClip(clip: ClipDocument) {
   };
 }
 
+export async function presentClipPage(entries: ClipIndexEntry[], pageNumber: number, summary = false) {
+  const page = paged(entries, pageNumber);
+  const items = summary
+    ? page.items.map(({ load: _load, references: _refs, metadataRevision: _revision, ...metadata }) => metadata)
+    : await mapContentFiles(page.items, async (entry) => presentClip(await entry.load()));
+  return { ...page, items };
+}
+
 export function imageId(path: string): string {
   return Buffer.from(path, 'utf8').toString('base64url');
 }
@@ -113,26 +123,28 @@ export function imagePathFromId(id: string): string {
   return path;
 }
 
-export async function presentImage(
-  config: AdminConfig,
-  image: Awaited<ReturnType<ContentRepository['listImages']>>[number],
-) {
-  const absolute = resolveContentPath(config.contentRoot, 'images', image.path);
-  const [metadata, info] = await Promise.all([sharp(absolute).metadata(), stat(absolute)]);
-  const id = imageId(image.path);
+export async function presentImagePage(config: AdminConfig, query: { query?: string; page?: string }, images: ImageService) {
+  const paths = await listImageFiles(config.contentRoot);
+  const search = query.query?.trim().toLowerCase();
+  const matches = search ? paths.filter((path) => basename(path).toLowerCase().includes(search)) : paths;
+  const page = paged(matches, Number(query.page ?? 1));
+  return { ...page, items: await mapContentFiles(page.items, (path) => presentImage(config, path, images)) };
+}
+
+export async function presentImage(config: AdminConfig, path: string, images: ImageService) {
+  const absolute = resolveContentPath(config.contentRoot, 'images', path);
+  const metadata = await images.describe(absolute);
+  const id = imageId(path);
+  const name = basename(path);
   return {
     id,
-    name: image.fileName,
-    originalName: image.fileName,
+    name,
+    originalName: name,
     url: `/api/images/${encodeURIComponent(id)}/content`,
-    markdownPath: `../images/${image.path}`,
-    relativePath: `images/${image.path}`,
-    publicUrl: new URL(`/media/${image.path.split('/').map(encodeURIComponent).join('/')}`, config.siteOrigin).toString(),
-    width: metadata.width ?? 0,
-    height: metadata.height ?? 0,
-    byteSize: image.byteSize,
-    sha256: image.revision,
-    createdAt: info.birthtime.toISOString(),
+    markdownPath: `../images/${path}`,
+    relativePath: `images/${path}`,
+    publicUrl: new URL(`/media/${path.split('/').map(encodeURIComponent).join('/')}`, config.siteOrigin).toString(),
+    ...metadata,
   };
 }
 

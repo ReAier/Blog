@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { EditorState, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { cpp } from '@codemirror/lang-cpp';
 import { javascript } from '@codemirror/lang-javascript';
 import { markdown } from '@codemirror/lang-markdown';
-import { python } from '@codemirror/lang-python';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { normalizeCodeLanguage } from '../lib/editor-actions';
@@ -25,15 +23,15 @@ const adminHighlightStyle = HighlightStyle.define([
   { tag: tags.link, color: 'var(--editor-number)', textDecoration: 'underline' },
 ]);
 
-export function codeLanguageExtension(language?: string): Extension {
+export async function codeLanguageExtension(language?: string): Promise<Extension> {
   switch (normalizeCodeLanguage(language)) {
     case undefined: return markdownLanguage;
-    case 'cpp': return cpp();
+    case 'cpp': return (await import('@codemirror/lang-cpp')).cpp();
     case 'javascript': return javascript();
     case 'jsx': return javascript({ jsx: true });
     case 'typescript': return javascript({ typescript: true });
     case 'tsx': return javascript({ typescript: true, jsx: true });
-    case 'python': return python();
+    case 'python': return (await import('@codemirror/lang-python')).python();
     default: return [];
   }
 }
@@ -79,6 +77,7 @@ export function MarkdownEditor({
 
   useEffect(() => {
     if (!host.current) return;
+    const syntax = new Compartment();
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -86,7 +85,7 @@ export function MarkdownEditor({
         extensions: [
           lineNumbers(),
           history(),
-          codeLanguageExtension(language),
+          syntax.of(language ? [] : markdownLanguage),
           syntaxHighlighting(adminHighlightStyle),
           keymap.of([
             ...(indentOnTab ? [indentWithTab] : []),
@@ -143,6 +142,13 @@ export function MarkdownEditor({
       }),
     });
     view.current = editor;
+    if (language) {
+      void codeLanguageExtension(language).then((extension) => {
+        if (view.current === editor) editor.dispatch({ effects: syntax.reconfigure(extension) });
+      }).catch(() => {
+        // A failed syntax download must leave the source editable as plain text.
+      });
+    }
     onReadyRef.current?.({
       focus: () => editor.focus(),
       getSelectionOffset: () => editor.state.selection.main.from,

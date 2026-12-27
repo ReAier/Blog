@@ -5,6 +5,7 @@ export type AdminPermission = string;
 export interface SessionUser {
   id?: string;
   username: string;
+  siteOrigin?: string;
   role?: AdminRole;
   permissions: AdminPermission[];
   csrfToken?: string;
@@ -43,6 +44,7 @@ export interface PostSummary {
 }
 
 export interface PostPageResult extends PageResult<PostSummary> {
+  tags?: string[];
   counts: {
     all: number;
     published: number;
@@ -69,7 +71,6 @@ export interface ClipSummary {
   language: string;
   file: string;
   updatedAt?: string;
-  revision: string;
 }
 
 export interface ClipPageResult extends PageResult<ClipSummary> {
@@ -79,6 +80,7 @@ export interface ClipPageResult extends PageResult<ClipSummary> {
 export interface ClipDocument extends ClipSummary {
   code: string;
   createdAt: string;
+  revision: string;
 }
 
 export interface ClipSaveInput {
@@ -100,6 +102,7 @@ export interface ImageAsset {
   markdownPath: string;
   relativePath?: string;
   publicUrl: string;
+  sha256?: string;
   width: number;
   height: number;
   byteSize: number;

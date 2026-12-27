@@ -16,6 +16,20 @@ afterEach(() => {
 });
 
 describe('admin API transient upstream recovery', () => {
+  it('cancels the retry delay when a superseded list request is aborted', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockResolvedValue(response('Unavailable', 502, 'text/plain'));
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    const request = api.listImages({ query: 'old' }, controller.signal);
+    await vi.advanceTimersByTimeAsync(25);
+    const rejected = expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await rejected;
+    await vi.runAllTimersAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('retries idempotent GET requests when Nginx temporarily returns 502 HTML', async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn()

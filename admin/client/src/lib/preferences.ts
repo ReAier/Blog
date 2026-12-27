@@ -5,7 +5,10 @@
   DEFAULT_BACKGROUND,
   isAccent,
   isBackground,
+  readPreference,
   resolveTheme,
+  updateBrowserTheme,
+  writePreference,
   type AccentName,
   type BackgroundName,
   type ResolvedTheme,
@@ -20,7 +23,7 @@ export const backgrounds = BACKGROUND_PRESETS;
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
 export type { AccentName, BackgroundName, ResolvedTheme };
-export { resolveTheme };
+export { readPreference, resolveTheme };
 
 export function normalizeThemeChoice(value: unknown): ThemeChoice {
   return value === 'light' || value === 'dark' || value === 'system'
@@ -36,22 +39,6 @@ export function normalizeBackground(value: unknown): BackgroundName {
   return isBackground(value) ? value : DEFAULT_BACKGROUND;
 }
 
-function readPreference(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writePreference(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Appearance preferences are optional in privacy modes.
-  }
-}
-
 export function applyAppearance(
   themeChoice: ThemeChoice,
   accent: AccentName,
@@ -60,16 +47,19 @@ export function applyAppearance(
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const root = document.documentElement;
   root.dataset.themeChoice = themeChoice;
-  root.dataset.theme = resolveTheme(themeChoice, prefersDark);
+  const resolved = resolveTheme(themeChoice, prefersDark);
+  root.dataset.theme = resolved;
+  updateBrowserTheme(resolved);
   root.dataset.accent = accent;
   root.dataset.background = background;
 }
 
-function currentAppearance() {
+export function currentAppearance() {
+  const root = typeof document === 'undefined' ? undefined : document.documentElement.dataset;
   return {
-    theme: normalizeThemeChoice(readPreference(themeStorageKey)),
-    accent: normalizeAccent(readPreference(accentStorageKey)),
-    background: normalizeBackground(readPreference(backgroundStorageKey)),
+    theme: normalizeThemeChoice(root?.themeChoice ?? readPreference(themeStorageKey)),
+    accent: normalizeAccent(root?.accent ?? readPreference(accentStorageKey)),
+    background: normalizeBackground(root?.background ?? readPreference(backgroundStorageKey)),
   };
 }
 

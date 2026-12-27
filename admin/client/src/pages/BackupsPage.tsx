@@ -96,7 +96,7 @@ export function BackupsPage() {
           <>
             <input
               ref={fileInput}
-              className="visually-hidden-input"
+              hidden
               type="file"
               accept="application/zip,.zip"
               onChange={validateUpload}

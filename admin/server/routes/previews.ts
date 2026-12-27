@@ -1,18 +1,12 @@
-﻿import { createMarkdownProcessor } from '@astrojs/markdown-remark';
+import { markdownOptions } from '../../../src/lib/markdown-pipeline';
+import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import rehypeKatex from 'rehype-katex';
-import remarkMath from 'remark-math';
 import { buildInstantPreviewDocument } from '../../client/src/lib/preview';
-import { remarkCalloutCards } from '../../../src/lib/remark-callout-card';
-import { remarkManagedImages } from '../../../src/lib/remark-managed-images';
-import { remarkClipCards } from '../../../src/lib/remark-clip-card';
-import { remarkProblemCards } from '../../../src/lib/remark-problem-card';
-import { remarkReferenceCards } from '../../../src/lib/remark-reference-card';
-import { remarkMermaid } from '../../../src/lib/remark-mermaid';
 import type { AdminConfig } from '../config';
 import type { ContentRepository } from '../content/repository';
+import { sha256 } from '../http';
 import { jsonSchema } from '../schemas';
 
 interface PreviewMarkdownNode {
@@ -65,17 +59,35 @@ export async function registerPreviewRoutes(
   config: AdminConfig,
   repository: ContentRepository,
 ): Promise<void> {
-  const [rawSiteCss, glassCss, rawKatexCss] = await Promise.all([
+  const [rawSiteCss, glassCss, identityCss, rawKatexCss] = await Promise.all([
     readFile(resolve(config.projectRoot, 'src/styles/global.css'), 'utf8'),
     readFile(resolve(config.projectRoot, 'src/styles/glass-material.css'), 'utf8'),
+    readFile(resolve(config.projectRoot, 'src/styles/identity.css'), 'utf8'),
     readFile(resolve(config.projectRoot, 'node_modules/katex/dist/katex.min.css'), 'utf8'),
   ]);
-  // srcdoc cannot resolve the site's relative material import; embed the shared tokens.
-  const siteCss = rawSiteCss.replace("@import './glass-material.css';", () => glassCss);
+  // The sandboxed document has no site header or relative stylesheet base.
+  const siteCss = rawSiteCss
+    .replace("@import './glass-material.css';", () => glassCss)
+    .replace("@import './identity.css';", () => identityCss)
+    .replace("@import './site-header.css';", '');
   const katexCss = rawKatexCss.replaceAll(
     'url(fonts/',
     'url(/preview-assets/katex/fonts/',
   );
+
+  // Serve only the fixed public styles. Content-addressed URLs allow consecutive
+  // sandboxed previews to reuse the same files across edits and theme changes.
+  const stylesheet = (name: string, css: string) => {
+    const href = `/preview-assets/${name}-${sha256(Buffer.from(css)).slice(0, 16)}.css`;
+    app.get(href, async (_request, reply) => reply
+      .type('text/css; charset=utf-8')
+      .header('cross-origin-resource-policy', 'cross-origin')
+      .header('cache-control', 'public, max-age=31536000, immutable')
+      .send(css));
+    return { href };
+  };
+  const siteStyle = stylesheet('site', siteCss);
+  const mathStyle = stylesheet('katex', katexCss);
 
   app.get('/preview-assets/katex/fonts/:name', async (request, reply) => {
     const path = previewKatexFontPath(
@@ -87,31 +99,27 @@ export async function registerPreviewRoutes(
     return sendPreviewAsset(reply, path);
   });
 
+  const options = markdownOptions(resolve(config.contentRoot, 'clips'));
   const processor = await createMarkdownProcessor({
+    ...options,
     remarkPlugins: [
-      remarkMath,
-      remarkManagedImages,
+      ...options.remarkPlugins,
       [remarkPreviewManagedImages, { siteOrigin: config.siteOrigin }],
-      [remarkClipCards, { clipsRoot: resolve(config.contentRoot, 'clips') }],
-      remarkCalloutCards,
-      remarkReferenceCards,
-      remarkProblemCards,
-      remarkMermaid,
     ],
-    rehypePlugins: [rehypeKatex],
   });
 
-  const render = async (markdown: string) => {
+  const render = async (markdown: string, linked: boolean) => {
     const result = await processor.render(markdown);
+    const math = result.code.includes('class="katex');
     return {
-      html: buildInstantPreviewDocument(result.code, siteCss, katexCss),
+      html: buildInstantPreviewDocument(result.code, linked ? siteStyle : siteCss, math ? (linked ? mathStyle : katexCss) : ''),
       generatedAt: new Date().toISOString(),
     };
   };
 
   app.get('/api/posts/:slug/preview', async (request) => {
     const post = await repository.readPost((request.params as { slug: string }).slug);
-    return render(post.body);
+    return render(post.body, (request.query as { styles?: string }).styles === 'linked');
   });
 
   app.post('/api/previews/instant', {
@@ -127,6 +135,6 @@ export async function registerPreviewRoutes(
     }),
   }, async (request) => {
     const body = request.body as { markdown?: string; body?: string };
-    return render(body.markdown ?? body.body ?? '');
+    return render(body.markdown ?? body.body ?? '', (request.query as { styles?: string }).styles === 'linked');
   });
 }

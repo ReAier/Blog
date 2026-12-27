@@ -24,7 +24,7 @@ export default defineConfig({
       },
       output: {
         manualChunks: {
-          editor: ['codemirror', '@codemirror/lang-markdown'],
+          editor: ['@codemirror/view', '@codemirror/commands', '@codemirror/lang-markdown'],
           react: ['react', 'react-dom', 'react-router-dom'],
         },
       },
@@ -34,6 +34,8 @@ export default defineConfig({
     port: 4322,
     proxy: {
       '/api': 'http://localhost:4310',
+      '/media': 'http://localhost:4310',
+      '/preview-assets': 'http://localhost:4310',
     },
   },
 });

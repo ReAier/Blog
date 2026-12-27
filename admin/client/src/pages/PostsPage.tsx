@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, formatDate } from '../components/ui';
-import { useApiResource } from '../hooks/useApiResource';
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, SearchIcon, formatDate } from '../components/ui';
+import { Pagination } from '../components/Pagination';
+import { usePagedResource } from '../hooks/usePagedResource';
+import { tagFilterPosition as positionFilter } from '../lib/tagFilterPosition';
 
 export function PostsPage() {
   const navigate = useNavigate();
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('all');
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tagQuery, setTagQuery] = useState('');
   const [showTagFilter, setShowTagFilter] = useState(false);
   const [message, setMessage] = useState<string>();
@@ -17,16 +16,22 @@ export function PostsPage() {
   const tagFilterControlRef = useRef<HTMLDivElement>(null);
   const tagFilterPopoverRef = useRef<HTMLDivElement>(null);
   const [tagFilterPosition, setTagFilterPosition] = useState<CSSProperties>();
-  const { data, loading, error, reload } = useApiResource(
-    () => api.listPosts({
-      query,
+  const { query, setQuery, filters, setFilters, data, loading, error, reload, pagination } = usePagedResource(
+    { status: 'all', selectedTags: [] as string[] },
+    ({ status, selectedTags, ...search }, signal) => api.listPosts({
+      ...search,
       status: status === 'all' ? undefined : status,
       tags: selectedTags.join(','),
-    }),
-    [query, selectedTags, status],
+    }, signal),
   );
+  const { status, selectedTags } = filters;
+  const toggleTag = (tag: string) => {
+    setFilters({ selectedTags: selectedTags.includes(tag)
+      ? selectedTags.filter((item) => item !== tag)
+      : [...selectedTags, tag] });
+  };
   const availableTags = useMemo(
-    () => [...new Set([...(data?.items.flatMap((post) => post.tags) ?? []), ...selectedTags])].sort(),
+    () => [...new Set([...(data?.tags ?? data?.items.flatMap((post) => post.tags) ?? []), ...selectedTags])].sort(),
     [data, selectedTags],
   );
   const filteredTags = useMemo(() => {
@@ -39,24 +44,28 @@ export function PostsPage() {
     drafts: data?.counts.drafts ?? 0,
   };
 
-  const updateTagFilterPosition = useCallback(() => {
-    const trigger = tagFilterControlRef.current;
-    if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    const width = Math.min(430, Math.max(280, window.innerWidth - 24));
-    setTagFilterPosition({
-      top: rect.bottom + 10,
-      left: Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12)),
-      width,
-    });
-  }, []);
+  const closeTagFilter = () => {
+    setShowTagFilter(false);
+    tagFilterControlRef.current?.querySelector('button')?.focus({ preventScroll: true });
+  };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!showTagFilter) {
       setTagFilterPosition(undefined);
       return;
     }
 
+    const viewport = window.visualViewport;
+    const header = document.querySelector('.admin-header');
+    const updateTagFilterPosition = () => {
+      const trigger = tagFilterControlRef.current;
+      if (!trigger) return;
+      setTagFilterPosition(positionFilter(
+        trigger.getBoundingClientRect(),
+        viewport ?? { offsetLeft: 0, offsetTop: 0, width: window.innerWidth, height: window.innerHeight },
+        header?.getBoundingClientRect().bottom ?? 0,
+      ));
+    };
     updateTagFilterPosition();
     const closeOnOutsidePointer = (event: PointerEvent) => {
       const target = event.target as Node;
@@ -64,20 +73,29 @@ export function PostsPage() {
       setShowTagFilter(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setShowTagFilter(false);
+      if (event.key === 'Escape') closeTagFilter();
     };
 
     document.addEventListener('pointerdown', closeOnOutsidePointer);
     window.addEventListener('keydown', closeOnEscape);
     window.addEventListener('resize', updateTagFilterPosition);
-    window.addEventListener('scroll', updateTagFilterPosition, true);
+    window.addEventListener('scroll', updateTagFilterPosition);
+    viewport?.addEventListener('resize', updateTagFilterPosition);
+    viewport?.addEventListener('scroll', updateTagFilterPosition);
     return () => {
       document.removeEventListener('pointerdown', closeOnOutsidePointer);
       window.removeEventListener('keydown', closeOnEscape);
       window.removeEventListener('resize', updateTagFilterPosition);
-      window.removeEventListener('scroll', updateTagFilterPosition, true);
+      window.removeEventListener('scroll', updateTagFilterPosition);
+      viewport?.removeEventListener('resize', updateTagFilterPosition);
+      viewport?.removeEventListener('scroll', updateTagFilterPosition);
     };
-  }, [showTagFilter, updateTagFilterPosition]);
+  }, [showTagFilter]);
+
+  const filterVisible = Boolean(showTagFilter && tagFilterPosition);
+  useLayoutEffect(() => {
+    if (filterVisible) tagFilterPopoverRef.current?.focus({ preventScroll: true });
+  }, [filterVisible]);
   const importPost = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -95,20 +113,35 @@ export function PostsPage() {
 
   return (
     <div className="page-stack">
-      <PageHeader eyebrow="Story desk" title="文章" description="维护 frontmatter、正文、预览与每一次修订。" actions={<><input ref={importInput} className="visually-hidden-input" type="file" accept="text/markdown,.md" onChange={importPost} /><button className="secondary-button compact-action" type="button" onClick={() => importInput.current?.click()}>导入</button><Link className="primary-button" to="/posts/new">＋ 新建文章</Link></>} />
+      <PageHeader
+        eyebrow="Story desk"
+        title="文章"
+        description="维护 frontmatter、正文、预览与每一次修订。"
+        actions={(
+          <>
+            <input ref={importInput} hidden type="file" accept="text/markdown,.md" onChange={importPost} />
+            <button className="secondary-button compact-action" type="button" onClick={() => importInput.current?.click()}>导入</button>
+            <Link className="primary-button" to="/posts/new">＋ 新建文章</Link>
+          </>
+        )}
+      />
       {message && <div className="inline-notice" role="status">{message}<button type="button" aria-label="关闭提示" onClick={() => setMessage(undefined)}>×</button></div>}
       <section className="toolbar paper-strip" aria-label="文章筛选">
-        <form className="search-field post-title-search" role="search" onSubmit={(event) => event.preventDefault()}><span aria-hidden="true">⌕</span><label className="sr-only" htmlFor="post-search">搜索文章标题</label><input id="post-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题" /></form>
-        <div className="filter-tabs" aria-label="状态筛选">{[['all', `全部 ${counts.all}`], ['published', `已发布 ${counts.visible}`], ['draft', `草稿 ${counts.drafts}`]].map(([value, label]) => <button key={value} type="button" aria-pressed={status === value} className={status === value ? 'is-active' : ''} onClick={() => setStatus(value)}>{label}</button>)}</div>
+        <form className="search-field post-title-search" role="search" onSubmit={(event) => event.preventDefault()}><SearchIcon /><label className="sr-only" htmlFor="post-search">搜索文章标题</label><input id="post-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索标题" /></form>
+        <div className="filter-tabs" role="group" aria-label="状态筛选">
+          {([['all', `全部 ${counts.all}`], ['published', `已发布 ${counts.visible}`], ['draft', `草稿 ${counts.drafts}`]] as const).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={status === value} className={status === value ? 'is-active' : ''} onClick={() => setFilters({ status: value })}>{label}</button>
+          ))}
+        </div>
         <div className="tag-filter-control" ref={tagFilterControlRef}>
           <button className="secondary-button compact-action" type="button" aria-expanded={showTagFilter} aria-controls="post-tag-filter" onClick={() => setShowTagFilter((open) => !open)}>筛选标签{selectedTags.length ? ` · ${selectedTags.length}` : ''}</button>
         </div>
       </section>
       {showTagFilter && tagFilterPosition && createPortal(
-        <div id="post-tag-filter" className="tag-filter-popover" ref={tagFilterPopoverRef} style={tagFilterPosition}>
-          <label className="search-field"><span aria-hidden="true">⌕</span><span className="sr-only">搜索标签</span><input type="search" placeholder="搜索标签" value={tagQuery} onChange={(event) => setTagQuery(event.target.value)} /></label>
-          <div className="tag-option-grid">{filteredTags.length ? filteredTags.map((tag) => <button type="button" className="tag-option" aria-pressed={selectedTags.includes(tag)} key={tag} onClick={() => setSelectedTags((current) => current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag])}>{tag}</button>) : <p className="empty-inline">没有匹配的标签。</p>}</div>
-          <div className="dialog-actions"><button className="danger-text" type="button" disabled={!selectedTags.length} onClick={() => setSelectedTags([])}>清除筛选</button><button className="primary-button" type="button" onClick={() => setShowTagFilter(false)}>完成</button></div>
+        <div id="post-tag-filter" className="tag-filter-popover" role="group" aria-label="筛选标签" tabIndex={-1} ref={tagFilterPopoverRef} style={tagFilterPosition}>
+          <label className="search-field"><SearchIcon /><span className="sr-only">搜索标签</span><input type="search" placeholder="搜索标签" value={tagQuery} onChange={(event) => setTagQuery(event.target.value)} /></label>
+          <div className="tag-option-grid">{filteredTags.length ? filteredTags.map((tag) => <button type="button" className="tag-option" aria-pressed={selectedTags.includes(tag)} key={tag} onClick={() => toggleTag(tag)}>{tag}</button>) : <p className="empty-inline">没有匹配的标签。</p>}</div>
+          <div className="dialog-actions"><button className="danger-text" type="button" disabled={!selectedTags.length} onClick={() => setFilters({ selectedTags: [] })}>清除筛选</button><button className="primary-button" type="button" onClick={closeTagFilter}>完成</button></div>
         </div>,
         document.body,
       )}
@@ -135,7 +168,9 @@ export function PostsPage() {
               </Link>
             </article>
           ))}
-        </section>      )}
+        </section>
+      )}
+      <Pagination {...pagination} />
     </div>
   );
 }

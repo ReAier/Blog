@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { AppearanceControls } from './AppearanceControls';
+import { LoadingBlock } from './ui';
 
 const navigation = [
   { to: '/', label: '工作台', shortLabel: '首页', end: true, permission: 'dashboard:read' },
@@ -10,6 +11,12 @@ const navigation = [
   { to: '/images', label: '图片库', permission: 'images:read' },
   { to: '/publish', label: '发布与日志', shortLabel: '发布', permission: 'publish:read' },
 ];
+
+const settingsTitles: Record<string, string> = {
+  '/trash': '回收站',
+  '/backups': '备份',
+  '/security': '密钥与安全',
+};
 
 function NavItem({
   to,
@@ -25,6 +32,7 @@ function NavItem({
   return (
     <NavLink
       to={to}
+      aria-label={label}
       end={end}
       className={({ isActive }) => `nav-item${isActive ? ' is-active' : ''}`}
     >
@@ -37,15 +45,22 @@ function NavItem({
 export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const auth = useAuth();
   const { logout } = auth;
   const hasPermission = auth.hasPermission ?? (() => true);
   const location = useLocation();
   const navigate = useNavigate();
-  const currentSection = navigation.find(
+  const currentSection = settingsTitles[location.pathname] ?? navigation.find(
     (item) => item.to !== '/' && location.pathname.startsWith(item.to),
   )?.label ?? '工作台';
+
+  useEffect(() => {
+    const title = location.pathname.startsWith('/posts/') ? '文章编辑'
+      : location.pathname.startsWith('/clips/') ? '剪切板编辑' : currentSection;
+    document.title = title + ' · Aier Blog 后台';
+  }, [currentSection, location.pathname]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -54,15 +69,30 @@ export function AppShell() {
   useEffect(() => {
     if (!menuOpen) return;
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    const closeOnOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest('#admin-primary-navigation, .menu-button'))) {
+        setMenuOpen(false);
+      }
     };
     window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
+    document.addEventListener('pointerdown', closeOnOutside);
+    return () => {
+      window.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', closeOnOutside);
+    };
   }, [menuOpen]);
   useEffect(() => {
     if (!settingsOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSettingsOpen(false);
+      if (event.key === 'Escape') {
+        setSettingsOpen(false);
+        settingsRef.current?.querySelector('button')?.focus();
+      }
     };
     const closeOnOutsidePointer = (event: PointerEvent) => {
       if (!settingsRef.current?.contains(event.target as Node)) setSettingsOpen(false);
@@ -89,6 +119,7 @@ export function AppShell() {
             AIER<span>.</span>
           </NavLink>
           <button
+            ref={menuButton}
             className="menu-button icon-button"
             type="button"
             aria-label="切换主导航"
@@ -134,7 +165,9 @@ export function AppShell() {
       </header>
       <div className="workspace-main">
         <main id="main-content" className="content-canvas" tabIndex={-1}>
-          <Outlet />
+          <Suspense fallback={<LoadingBlock label="正在加载页面…" />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

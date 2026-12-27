@@ -1,6 +1,6 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 
-export function useApiResource<T>(load: () => Promise<T>, dependencies: readonly unknown[] = []) {
+export function useApiResource<T>(load: (signal: AbortSignal) => Promise<T>, dependencies: readonly unknown[] = []) {
   const [data, setData] = useState<T>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -12,7 +12,7 @@ export function useApiResource<T>(load: () => Promise<T>, dependencies: readonly
     const controller = new AbortController();
     setLoading(true);
     setError(undefined);
-    load()
+    load(controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) setData(value);
       })

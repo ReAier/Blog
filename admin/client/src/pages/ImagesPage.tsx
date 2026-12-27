@@ -7,15 +7,16 @@ import {
   ErrorBlock,
   LoadingBlock,
   PageHeader,
+  SearchIcon,
   formatBytes,
   formatDate,
 } from '../components/ui';
-import { useApiResource } from '../hooks/useApiResource';
-import { createImageMarkdown } from '../lib/editor-actions';
+import { Pagination } from '../components/Pagination';
+import { usePagedResource } from '../hooks/usePagedResource';
+import { createImageMarkdown, imageThumbnailUrl } from '../lib/editor-actions';
 
 export function ImagesPage() {
   const confirmAction = useConfirmDialog();
-  const [query, setQuery] = useState('');
   const [showUpload, setShowUpload] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadError, setUploadError] = useState<string>();
@@ -23,10 +24,7 @@ export function ImagesPage() {
   const [message, setMessage] = useState<string>();
   const messageTimerRef = useRef<number | undefined>(undefined);
   const [lastTrashId, setLastTrashId] = useState<string>();
-  const { data, loading, error, reload } = useApiResource(
-    () => api.listImages({ query }),
-    [query],
-  );
+  const { query, setQuery, data, loading, error, reload, pagination } = usePagedResource({}, api.listImages);
 
   useEffect(() => () => {
     if (messageTimerRef.current !== undefined) window.clearTimeout(messageTimerRef.current);
@@ -110,7 +108,7 @@ export function ImagesPage() {
       <PageHeader
         eyebrow="Visual archive"
         title="图片库"
-        description="上传 JPEG、PNG 或 WebP；服务端会纠正方向、压缩并统一转为 WebP。"
+        description="支持 JPEG、PNG 和 WebP。上传后会自动校正方向并压缩为 WebP。"
         actions={(
           <button
             className="primary-button"
@@ -131,9 +129,10 @@ export function ImagesPage() {
       )}
       <section className="toolbar paper-strip image-filter-toolbar" aria-label="图片筛选">
         <form className="search-field post-title-search" role="search" onSubmit={(event) => event.preventDefault()}>
-          <span aria-hidden="true">⌕</span>
-          <span className="sr-only">搜索图片</span>
+          <SearchIcon />
+          <label className="sr-only" htmlFor="image-search">搜索图片</label>
           <input
+            id="image-search"
             type="search"
             placeholder="搜索图片名"
             value={query}
@@ -144,7 +143,9 @@ export function ImagesPage() {
       {loading ? <LoadingBlock label="正在读取图片索引…" /> : error ? (
         <ErrorBlock message={error} onRetry={reload} />
       ) : !data?.items.length ? (
-        <EmptyBlock title="图片库还是空的" detail="点击上传图片，添加第一张图片。" />
+        query
+          ? <EmptyBlock title="没有匹配的图片" detail="换个图片名再试一下。" />
+          : <EmptyBlock title="图片库还是空的" detail="点击上传图片，添加第一张图片。" />
       ) : (
         <section className="image-grid">
           {data.items.map((image) => {
@@ -155,7 +156,7 @@ export function ImagesPage() {
             return (
               <article className="image-card" key={image.id}>
                 <div className="image-frame">
-                  <img src={image.url} alt={image.originalName || image.name} loading="lazy" />
+                  <img src={imageThumbnailUrl(image)} alt={image.originalName || image.name} width={image.width} height={image.height} loading="lazy" decoding="async" />
                 </div>
                 <div className="image-meta">
                   <h2>{image.originalName || image.name}</h2>
@@ -179,6 +180,7 @@ export function ImagesPage() {
         </section>
       )}
 
+      <Pagination {...pagination} />
       {showUpload && (
         <ImageUploadDialog
           files={selectedFiles}

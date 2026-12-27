@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './Dialog';
-import type { ImageAsset } from '../types';
-import { imageAssetMatchesPath } from '../lib/editor-actions';
+import { api } from '../api/client';
+import { ResourcePicker } from './ResourcePicker';
+import { imageAssetMatchesPath, imageThumbnailUrl } from '../lib/editor-actions';
 
 interface DialogFrameProps {
   title: string;
@@ -121,43 +122,49 @@ export function TagPickerDialog({ selected, available, onChange, onClose }: TagP
 }
 
 interface CoverPickerProps {
-  images: ImageAsset[];
   selected?: string;
   onSelect: (path?: string) => void;
   onClose: () => void;
 }
 
-export function CoverPickerDialog({ images, selected, onSelect, onClose }: CoverPickerProps) {
+export function CoverPickerDialog({ selected, onSelect, onClose }: CoverPickerProps) {
   return (
     <DialogFrame title="选择封面" titleId="cover-picker-title" onClose={onClose}>
-      <div className="cover-picker-grid">
-        <button
-          className="cover-picker-card cover-picker-clear-card"
-          type="button"
-          aria-pressed={!selected}
-          onClick={() => onSelect(undefined)}
-        >
-          <span className="cover-picker-clear-icon" aria-hidden="true">×</span>
-          <strong>清除图片</strong>
-        </button>
+      <ResourcePicker label="按文件名搜索封面" load={api.listImages}>
+        {(images) => (
+          <div className="cover-picker-grid">
+            <button
+              className="cover-picker-card cover-picker-clear-card"
+              type="button"
+              aria-pressed={!selected}
+              onClick={() => onSelect(undefined)}
+            >
+              <span className="cover-picker-clear-icon" aria-hidden="true">×</span>
+              <strong>清除图片</strong>
+            </button>
 
-        {!images.length ? <p className="empty-inline">图片库还是空的。</p> : images.map((image) => (
-          <button
-            className="cover-picker-card"
-            type="button"
-            key={image.id}
-            aria-pressed={imageAssetMatchesPath(image, selected)}
-            onClick={() => onSelect(image.publicUrl)}
-          >
-            <img src={image.url} alt="" />
-            <span>
-              <strong>{image.originalName || image.name}</strong>
-              <small>{image.width} × {image.height}</small>
-            </span>
-            {imageAssetMatchesPath(image, selected) && <b>已选择</b>}
-          </button>
-        ))}
-      </div>
+            {!images.length ? <p className="empty-inline">没有匹配的图片。</p> : images.map((image) => {
+              const active = imageAssetMatchesPath(image, selected);
+              return (
+                <button
+                  className="cover-picker-card"
+                  type="button"
+                  key={image.id}
+                  aria-pressed={active}
+                  onClick={() => onSelect(image.publicUrl)}
+                >
+                  <img src={imageThumbnailUrl(image)} alt="" loading="lazy" decoding="async" />
+                  <span>
+                    <strong>{image.originalName || image.name}</strong>
+                    <small>{image.width} × {image.height}</small>
+                  </span>
+                  {active && <b>已选择</b>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </ResourcePicker>
     </DialogFrame>
   );
 }

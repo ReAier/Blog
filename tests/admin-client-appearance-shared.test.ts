@@ -13,6 +13,10 @@ afterEach(() => {
   localStorage.clear();
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('data-theme-choice');
+  document.documentElement.removeAttribute('data-accent');
+  document.documentElement.removeAttribute('data-background');
+  document.querySelector('meta[name="theme-color"]')?.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -23,6 +27,9 @@ describe('shared admin appearance configuration', () => {
   });
 
   it('updates a system theme choice when the operating-system preference changes', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.append(meta);
     let listener: ((event: MediaQueryListEvent) => void) | undefined;
     const media = {
       matches: false,
@@ -39,10 +46,30 @@ describe('shared admin appearance configuration', () => {
     media.matches = true;
     listener?.({ matches: true } as MediaQueryListEvent);
     expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(meta.content).toBe('#0d0f11');
 
     saveAppearance('light', 'rose', 'default');
     listener?.({ matches: true } as MediaQueryListEvent);
     expect(document.documentElement.dataset.theme).toBe('light');
+    expect(meta.content).toBe('#f4f1eb');
+    dispose();
+  });
+
+  it('keeps in-memory choices across system changes when storage is blocked', () => {
+    const media = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal('matchMedia', () => media);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('disabled'); });
+    const dispose = initializeAppearance();
+    saveAppearance('system', 'amber', 'sage');
+    media.matches = true;
+    media.dispatchEvent(new Event('change'));
+    expect(document.documentElement.dataset).toMatchObject({
+      theme: 'dark', themeChoice: 'system', accent: 'amber', background: 'sage',
+    });
+    saveAppearance('dark', 'teal', 'default');
+    media.matches = false;
+    media.dispatchEvent(new Event('change'));
+    expect(document.documentElement.dataset.theme).toBe('dark');
     dispose();
   });
 });

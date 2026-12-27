@@ -16,13 +16,13 @@ import { moveClipToTrash } from '../trash/service';
 import {
   adminAuth,
   expectedRevision,
-  paged,
   presentClip,
+  presentClipPage,
 } from '../http';
 import { configuredUploadLimit, MAX_CLIP_BYTES } from '../limits';
 import {
+  adminClipListQuerySchema,
   attachClipBodySchema,
-  clipListQuerySchema,
   clipSlugMigrationBodySchema,
   editorClipBodySchema,
   jsonSchema,
@@ -43,9 +43,9 @@ export async function registerClipRoutes(
   const { config, repository, history } = dependencies;
   const clipLimit = () => configuredUploadLimit('BLOG_MAX_CLIP_BYTES', MAX_CLIP_BYTES);
 
-  app.get('/api/clips', { schema: jsonSchema({ querystring: clipListQuerySchema }) }, async (request) => {
-    const query = request.query as { query?: string; language?: string; page?: string };
-    const allClips = await repository.listClips();
+  app.get('/api/clips', { schema: jsonSchema({ querystring: adminClipListQuerySchema }) }, async (request) => {
+    const query = request.query as { query?: string; language?: string; page?: string; view?: 'summary' };
+    const allClips = await repository.listClipIndex();
     const languages = Array.from(new Set(allClips.map((clip) => clip.language))).sort();
     let clips = allClips;
     const search = query.query?.trim().toLowerCase();
@@ -53,7 +53,8 @@ export async function registerClipRoutes(
       clips = clips.filter((clip) => clip.file.toLowerCase().includes(search));
     }
     if (query.language) clips = clips.filter((clip) => clip.language === query.language);
-    return { ...paged(clips.map(presentClip), Number(query.page ?? 1)), languages };
+    const page = await presentClipPage(clips, Number(query.page ?? 1), query.view === 'summary');
+    return { ...page, languages };
   });
 
   app.post('/api/clips', { schema: jsonSchema({ body: editorClipBodySchema }) }, async (request, reply) => {

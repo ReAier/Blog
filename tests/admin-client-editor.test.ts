@@ -4,12 +4,32 @@ import { describe, expect, it } from 'vitest';
 import {
   createImageMarkdown,
   imageAssetMatchesPath,
+  imageThumbnailUrl,
+  managedCoverUrl,
 } from '../admin/client/src/lib/editor-actions';
 import { buildInstantPreview } from '../admin/client/src/lib/preview';
 
 const clientRoot = join(process.cwd(), 'admin', 'client', 'src');
 const readClient = (path: string) => readFile(join(clientRoot, path), 'utf8');
 describe('admin editor insertion helpers', () => {
+  it('resolves the chosen cover without a library fetch and keeps its URL local', () => {
+    expect(managedCoverUrl('../images/post/file name.webp')).toBe('/media/post/file%20name.webp');
+    expect(managedCoverUrl('https://blog.reaier.top/media/x%20y.webp')).toBe('/media/x%20y.webp');
+    expect(managedCoverUrl('/media/%2e%2e/other')).toBeUndefined();
+    expect(managedCoverUrl('/media/test%2Fname.png')).toBeUndefined();
+    expect(managedCoverUrl('https://example.org/file.webp')).toBeUndefined();
+    expect(managedCoverUrl('https://example.org/media/file.webp')).toBeUndefined();
+    expect(managedCoverUrl('https://example.org/media/first.webp?x=1#hi', 'https://example.org')).toBe('/media/first.webp');
+    expect(managedCoverUrl()).toBeUndefined();
+  });
+
+  it('requests versioned thumbnails only for large, supported library images', () => {
+    const image = { url: '/api/images/id/content', name: 'a.webp', width: 1600, height: 1200, sha256: '0123456789abcdef' };
+    expect(imageThumbnailUrl(image)).toBe('/api/images/id/content?size=thumbnail&v=0123456789ab');
+    expect(imageThumbnailUrl({ ...image, name: 'a.svg' })).toBe(image.url);
+    expect(imageThumbnailUrl({ ...image, width: 240, height: 320 })).toBe(image.url);
+  });
+
   it('escapes image alt text and emits an optional title', () => {
     expect(createImageMarkdown({
       alt: 'diagram [draft]',
@@ -25,6 +45,7 @@ describe('admin editor insertion helpers', () => {
     expect(imageAssetMatchesPath(asset, 'images/post/cover.webp')).toBe(true);
     expect(imageAssetMatchesPath(asset, '/media/post/cover.webp')).toBe(true);
     expect(imageAssetMatchesPath(publicAsset, 'https://blog.reaier.top/media/post/cover.webp')).toBe(true);
+    expect(imageAssetMatchesPath(publicAsset, 'https://example.org/media/post/cover.webp')).toBe(false);
   });
 });
 

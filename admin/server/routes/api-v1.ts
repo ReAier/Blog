@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
-import { extname } from 'node:path';
+import { basename, extname } from 'node:path';
 import {
   resolveApiToken,
   type ApiTokenRecord,
@@ -10,7 +10,7 @@ import { ApiTokenRateLimiter, type ApiRateLimitKind } from '../auth/api-rate-lim
 import type { AdminConfig } from '../config';
 import type { ContentRepository } from '../content/repository';
 import { createClipTransaction, updateClipTransaction } from '../content/transactions';
-import { paged, presentClip, presentImage } from '../http';
+import { paged, presentClip, presentClipPage, presentImage, presentImagePage } from '../http';
 import { ImageService } from '../images/service';
 import { configuredUploadLimit, MAX_IMAGE_BYTES } from '../limits';
 import { createApiV1OpenApiDocument } from '../openapi';
@@ -158,7 +158,8 @@ export async function registerApiV1Routes(
     if (query.status === 'draft') posts = posts.filter((post) => post.draft);
     if (query.status === 'published') posts = posts.filter((post) => !post.draft);
     recordApiAudit(database, request, 'api.posts.list', { resultCount: posts.length });
-    return paged(posts.map(({ body: _body, ...post }) => post), Number(query.page ?? 1));
+    const page = paged(posts, Number(query.page ?? 1));
+    return { ...page, items: page.items.map(({ body: _body, ...post }) => post) };
   });
 
   app.get('/api/v1/posts/:slug', {
@@ -236,7 +237,7 @@ export async function registerApiV1Routes(
     preHandler: requireScope(database, rateLimiter, 'clips:read'),
   }, async (request) => {
     const query = request.query as { query?: string; language?: string; page?: string };
-    let clips = await repository.listClips();
+    let clips = await repository.listClipIndex();
     const search = query.query?.trim().toLowerCase();
     if (search) {
       clips = clips.filter((clip) => [
@@ -249,7 +250,7 @@ export async function registerApiV1Routes(
     }
     if (query.language) clips = clips.filter((clip) => clip.language === query.language);
     recordApiAudit(database, request, 'api.clips.list', { resultCount: clips.length });
-    return paged(clips.map(presentClip), Number(query.page ?? 1));
+    return presentClipPage(clips, Number(query.page ?? 1));
   });
 
   app.get('/api/v1/clips/:slug', {
@@ -315,13 +316,9 @@ export async function registerApiV1Routes(
       query?: string;
       page?: string;
     };
-    let images = await Promise.all(
-      (await repository.listImages()).map((image) => presentImage(config, image)),
-    );
-    const search = query.query?.trim().toLowerCase();
-    if (search) images = images.filter((image) => image.name.toLowerCase().includes(search));
-    recordApiAudit(database, request, 'api.images.list', { resultCount: images.length });
-    return paged(images, Number(query.page ?? 1));
+    const page = await presentImagePage(config, query, imageService);
+    recordApiAudit(database, request, 'api.images.list', { resultCount: page.total });
+    return page;
   });
 
   app.post('/api/v1/images', {
@@ -351,10 +348,7 @@ export async function registerApiV1Routes(
       originalName: file.filename,
       bytes: await file.toBuffer(),
     });
-    const image = (await repository.listImages())
-      .find((item) => `images/${item.path}` === uploaded.relativePath);
-    if (!image) throw new Error('Uploaded image was not found in the content index.');
-    const presented = await presentImage(config, image);
+    const presented = await presentImage(config, basename(uploaded.relativePath), imageService);
     recordApiAudit(database, request, 'api.images.create', {
       imageId: presented.id,
       path: presented.relativePath,

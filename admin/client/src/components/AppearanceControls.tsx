@@ -1,43 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  accentStorageKey,
   accents,
-  backgroundStorageKey,
   backgrounds,
-  normalizeAccent,
-  normalizeBackground,
-  normalizeThemeChoice,
+  currentAppearance,
   saveAppearance,
-  themeStorageKey,
-  type AccentName,
-  type BackgroundName,
-  type ThemeChoice,
 } from '../lib/preferences';
-
-function savedValue(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
 
 export function AppearanceControls() {
   const [open, setOpen] = useState(false);
-  const [theme, setTheme] = useState<ThemeChoice>(() => (
-    normalizeThemeChoice(savedValue(themeStorageKey))
-  ));
-  const [accent, setAccent] = useState<AccentName>(() => (
-    normalizeAccent(savedValue(accentStorageKey))
-  ));
-  const [background, setBackground] = useState<BackgroundName>(() => (
-    normalizeBackground(savedValue(backgroundStorageKey))
-  ));
+  const [appearance, setAppearance] = useState(currentAppearance);
+  const { theme, accent, background } = appearance;
   const container = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    saveAppearance(theme, accent, background);
-  }, [theme, accent, background]);
+  const choose = (changes: Partial<typeof appearance>) => {
+    const next = { ...appearance, ...changes };
+    setAppearance(next);
+    saveAppearance(next.theme, next.accent, next.background);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -45,7 +24,10 @@ export function AppearanceControls() {
       if (!container.current?.contains(event.target as Node)) setOpen(false);
     };
     const closeWithEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        container.current?.querySelector('button')?.focus();
+      }
     };
     document.addEventListener('pointerdown', close);
     window.addEventListener('keydown', closeWithEscape);
@@ -82,7 +64,7 @@ export function AppearanceControls() {
                 className="appearance-choice"
                 type="button"
                 aria-pressed={theme === value}
-                onClick={() => setTheme(value)}
+                onClick={() => choose({ theme: value })}
               >
                 {label}
               </button>
@@ -98,7 +80,7 @@ export function AppearanceControls() {
                 aria-label={item.label}
                 aria-pressed={accent === item.name}
                 style={{ '--swatch': item.color } as React.CSSProperties}
-                onClick={() => setAccent(item.name)}
+                onClick={() => choose({ accent: item.name })}
               />
             ))}
           </div>
@@ -119,7 +101,7 @@ export function AppearanceControls() {
                     ? `linear-gradient(${item.darkColor}, ${item.darkColor})`
                     : undefined,
                 } as React.CSSProperties}
-                onClick={() => setBackground(item.name)}
+                onClick={() => choose({ background: item.name })}
               />
             ))}
           </div>

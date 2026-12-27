@@ -13,7 +13,9 @@ import {
   createClip as createClipDocument,
   deleteClip as deleteClipDocument,
   readClip as readClipDocument,
+  listClipIndex,
   listClips as listClipDocuments,
+  type ClipIndexEntry,
   updateClipCode as updateClipSourceCode,
   updateClipMetadata as updateClipManifestMetadata,
 } from './clips';
@@ -26,7 +28,7 @@ import {
 import { listImages as listImageAssets } from './images';
 import { parsePostMarkdown, serializePostMarkdown } from './markdown';
 import { getContentRoot, resolveContentPath } from './paths';
-import { readTextFile, writeTextFileAtomic } from './storage';
+import { mapContentFiles, readTextFile, writeTextFileAtomic } from './storage';
 import { assertTextWithinLimit, MAX_MARKDOWN_BYTES } from '../limits';
 
 export interface ContentRepositoryOptions {
@@ -56,6 +58,7 @@ export interface ContentRepository {
     slug: string,
     options?: ContentMutationOptions,
   ): Promise<StoredPostDocument>;
+  listClipIndex(posts?: readonly StoredPostDocument[]): Promise<ClipIndexEntry[]>;
   listClips(): Promise<ClipDocument[]>;
   readClip(slug: string): Promise<ClipDocument>;
   createClip(slug: string, metadata: ClipMetadata, code: string): Promise<ClipDocument>;
@@ -180,7 +183,7 @@ export function createContentRepository(
 
   async function listArea(directory: string, deleted: boolean): Promise<StoredPostDocument[]> {
     const paths = await listMarkdownPaths(directory);
-    return Promise.all(paths.map(async (path) => {
+    return mapContentFiles(paths, async (path) => {
       const relativePath = relative(directory, path).replace(/\\/g, '/');
       const fileName = basename(path);
       const slug = fileName.slice(0, -extname(fileName).length);
@@ -188,7 +191,7 @@ export function createContentRepository(
         throw new ContentValidationError(`Post files must be stored directly in blog/: ${relativePath}`);
       }
       return readStoredPost(path, slug, deleted);
-    }));
+    });
   }
 
   async function listPosts(listOptions: ListPostsOptions = {}): Promise<StoredPostDocument[]> {
@@ -293,6 +296,7 @@ export function createContentRepository(
       return restored;
     },
 
+    listClipIndex: (posts) => listClipIndex(root, posts),
     listClips: () => listClipDocuments(root),
     readClip: (slug) => readClipDocument(root, slug),
     createClip: (slug, metadata, code) => createClipDocument(root, slug, metadata, code),

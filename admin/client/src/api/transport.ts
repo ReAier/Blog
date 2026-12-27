@@ -66,8 +66,19 @@ async function readPayload(response: Response) {
   return response.text();
 }
 
-function wait(delay: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, delay));
+function wait(delay: number, signal?: AbortSignal | null): Promise<void> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }, delay);
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
 }
 
 function looksLikeHtml(value: string): boolean {
@@ -104,13 +115,13 @@ async function fetchWithTransientRetry(
         && attempt < transientRetryDelays.length
       ) {
         await response.body?.cancel().catch(() => undefined);
-        await wait(transientRetryDelays[attempt]!);
+        await wait(transientRetryDelays[attempt]!, init.signal);
         continue;
       }
       return response;
     } catch (error) {
-      if (!canRetry || attempt >= transientRetryDelays.length) throw error;
-      await wait(transientRetryDelays[attempt]!);
+      if (init.signal?.aborted || !canRetry || attempt >= transientRetryDelays.length) throw error;
+      await wait(transientRetryDelays[attempt]!, init.signal);
     }
   }
 }

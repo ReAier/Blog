@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiConflictError } from '../api/client';
 import { useConfirmDialog } from '../context/ConfirmDialogContext';
 import { BlogDateField } from '../components/BlogDateField';
+import { MetadataHeading } from '../components/MetadataHeading';
 import { BlogSelect } from '../components/BlogSelect';
 import { MarkdownEditor } from '../components/MarkdownEditor';
 import { ErrorBlock, LoadingBlock } from '../components/ui';
@@ -65,16 +66,22 @@ export function ClipEditorPage() {
   }, [navigate]);
 
   useEffect(() => {
-    if (isNew) return;
+    if (isNew || (revisionRef.current && persistedSlugRef.current === slug)) return;
+    const controller = new AbortController();
     setLoaded(false);
-    api.getClip(slug).then((clip) => {
+    setLoadError(undefined);
+    api.getClip(slug, controller.signal).then((clip) => {
+      if (controller.signal.aborted) return;
       setDraft(clipToInput(clip));
       revisionRef.current = clip.revision;
       setRevision(clip.revision);
       setLoadBaselineKey(clip.revision);
       persistedSlugRef.current = clip.slug;
       setLoaded(true);
-    }).catch((reason) => setLoadError(reason instanceof Error ? reason.message : 'Clip 加载失败'));
+    }).catch((reason) => {
+      if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : 'Clip 加载失败');
+    });
+    return () => controller.abort();
   }, [isNew, slug]);
 
   const draftFingerprint = useCallback((value: ClipSaveInput = draftRef.current) => JSON.stringify({
@@ -187,7 +194,7 @@ export function ClipEditorPage() {
             error: error || '保存失败',
           }[state]}</span>}
           {!isNew && <a className="secondary-button" href={api.clipDownloadUrl(draft.slug)}>下载原文件</a>}
-          <button className="primary-button" type="button" onClick={() => void saveNow()} disabled={!canSave || busy}>
+          <button className="primary-button" type="button" onClick={() => void saveNow().catch(() => undefined)} disabled={!canSave || busy}>
             保存
           </button>
         </div>
@@ -199,31 +206,30 @@ export function ClipEditorPage() {
         <section className="conflict-banner" role="alert">
           <div><span className="conflict-mark">!</span><strong>内容版本冲突</strong><p>这个 Clip 在其他会话中被修改。</p></div>
           <div>
-            <button className="secondary-button" type="button" onClick={() => {
+            <button className="secondary-button" type="button" disabled={!conflict.current || state === 'saving'} onClick={() => {
               if (conflict.current) {
                 setDraft(clipToInput(conflict.current));
-                setRevision(conflict.revision || conflict.current.revision);
+                revisionRef.current = conflict.revision || conflict.current.revision;
+                setRevision(revisionRef.current);
+                setLoadBaselineKey(revisionRef.current);
               }
               setConflict(undefined);
             }}>载入服务器版本</button>
-            <button className="danger-button" type="button" onClick={() => {
+            <button className="danger-button" type="button" disabled={!conflict.revision || !canSave || state === 'saving'} onClick={() => {
               if (!conflict.revision) return;
-              setConflict(undefined);
-              void api.saveClip({ ...draft, updatedAt: todayInShanghai() }, conflict.revision).then((saved) => {
-                setDraft(clipToInput(saved));
-                setRevision(saved.revision);
-              });
+              revisionRef.current = conflict.revision;
+              void saveNow().catch(() => undefined);
             }}>以本地版本覆盖</button>
           </div>
         </section>
       )}
 
       <div className="clip-editor-grid">
-        <aside className="frontmatter-panel compact-info-panel">
-          <div className="panel-heading"><span>01</span><div><p>Metadata</p><h1>剪切内容</h1></div></div>
+        <details className="frontmatter-panel compact-info-panel" open>
+          <MetadataHeading title="剪切内容" section="Metadata" />
           <div className="frontmatter-form editor-info-form">
             <label className="field"><span>标题</span><input value={draft.title} onChange={(event) => update('title', event.target.value)} /></label>
-            <label className="field field-wide"><span>描述</span><textarea rows={5} value={draft.description} onChange={(event) => update('description', event.target.value)} /></label>
+            <label className="field field-wide"><span>描述</span><textarea rows={2} value={draft.description} onChange={(event) => update('description', event.target.value)} /></label>
             <div className="field-pair">
               <div className="field"><span>语言</span><BlogSelect ariaLabel="语言" value={draft.language} options={clipLanguageOptions(draft.language)} onChange={(language) => update('language', language)} /></div>
               <div className="field"><span>建立日期</span><BlogDateField ariaLabel="建立日期" value={draft.createdAt} onChange={(value) => update('createdAt', value)} /></div>
@@ -232,10 +238,10 @@ export function ClipEditorPage() {
 
             {!isNew && <div className="editor-actions"><button className="danger-text" type="button" onClick={() => void deleteClip()} disabled={busy}>移入回收站</button></div>}
           </div>
-        </aside>
+        </details>
         <section className="writing-panel code-writing-panel">
           <header className="writing-toolbar"><div><span>02 · Source</span><h2>源码</h2></div><span className="language-label">{draft.language || 'plain text'}</span></header>
-          <MarkdownEditor ariaLabel="Clip 源码编辑器" language={draft.language} value={draft.code} onChange={(code) => update('code', code)} onSave={() => void saveNow()} indentOnTab />
+          <MarkdownEditor ariaLabel="Clip 源码编辑器" language={draft.language} value={draft.code} onChange={(code) => update('code', code)} onSave={() => void saveNow().catch(() => undefined)} indentOnTab />
           <footer className="editor-foot"><span>{draft.code.split('\n').length} 行</span><span>{draft.code.length} 字符</span><span>UTF-8</span></footer>
         </section>
       </div>

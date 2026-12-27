@@ -14,10 +14,10 @@ const manualHistoryHeaders = (historyGroup?: string) => historyGroup ? {
 } : undefined;
 
 export const postsApi = {
-  listPosts: (options: { query?: string; status?: string; tags?: string; page?: number; includeDeleted?: boolean } = {}) => (
-    request<PostPageResult>(`/posts${queryString(options)}`)
+  listPosts: (options: { query?: string; status?: string; tags?: string; page?: number; includeDeleted?: boolean } = {}, signal?: AbortSignal) => (
+    request<PostPageResult>(`/posts${queryString(options)}`, { signal })
   ),
-  getPost: (slug: string) => request<PostDocument>(`/posts/${encodeURIComponent(slug)}`),
+  getPost: (slug: string, signal?: AbortSignal) => request<PostDocument>(`/posts/${encodeURIComponent(slug)}`, { signal }),
   createPost: (input: PostSaveInput, historyGroup?: string) => request<PostDocument>('/posts', {
     method: 'POST',
     body: input,
@@ -56,11 +56,11 @@ export const postsApi = {
     `/posts/${encodeURIComponent(slug)}/history/${revisionNumber}/restore`,
     { method: 'POST', revision },
   ),
-  previewInstant: (markdown: string) => request<PreviewResponse>(
-    '/previews/instant',
-    { method: 'POST', body: { markdown } },
+  previewInstant: (markdown: string, signal?: AbortSignal) => request<PreviewResponse>(
+    '/previews/instant?styles=linked',
+    { method: 'POST', body: { markdown }, signal },
   ),
   previewPost: (slug: string) => request<PreviewResponse>(
-    `/posts/${encodeURIComponent(slug)}/preview`,
+    `/posts/${encodeURIComponent(slug)}/preview?styles=linked`,
   ),
 };

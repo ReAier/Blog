@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, stat } from 'node:fs/promises';
+import { access, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
@@ -19,6 +19,7 @@ import type { AdminConfig } from './config';
 import { createAdminConfig } from './config';
 import { ContentConflictError, ContentRepositoryError } from './content/errors';
 import { recoverInterruptedContentOperations } from './content/operation-log';
+import { readContentOverview } from './content/overview';
 import { createContentRepository, type ContentRepository } from './content/repository';
 import { migrateAdminDatabase } from './db/migrations';
 import { HistoryService } from './history/service';
@@ -61,23 +62,6 @@ async function fileExists(path: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-async function directoryBytes(root: string): Promise<number> {
-  let entries;
-  try {
-    entries = await readdir(root, { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
-    throw error;
-  }
-  let bytes = 0;
-  for (const entry of entries) {
-    const path = resolve(root, entry.name);
-    if (entry.isDirectory()) bytes += await directoryBytes(path);
-    else if (entry.isFile()) bytes += (await stat(path)).size;
-  }
-  return bytes;
 }
 
 function requestIp(request: FastifyRequest): string {
@@ -326,6 +310,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
       username: key.name,
       role: key.role,
       permissions: key.permissions,
+      siteOrigin: config.siteOrigin,
       csrfToken: session.csrfToken,
       idleExpiresAt: session.idleExpiresAt,
       absoluteExpiresAt: session.absoluteExpiresAt,
@@ -343,6 +328,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
       username: auth.username,
       role: auth.role,
       permissions: auth.permissions ?? [],
+      siteOrigin: config.siteOrigin,
       csrfToken,
     };
   });
@@ -365,32 +351,10 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
   const publishRoutes = await registerPublishRoutes(app, { config, database, buildGate });
 
   app.get('/api/dashboard', { schema: jsonSchema() }, async () => {
-    const [posts, clips, images] = await Promise.all([
-      repository.listPosts(),
-      repository.listClips(),
-      repository.listImages(),
-    ]);
+    const overview = await readContentOverview(repository, config.siteOrigin);
     const latest = publishRoutes.listJobs()[0];
-    const orphanClips = clips
-      .filter((clip) => clip.references.length === 0)
-      .map((clip) => ({ file: clip.file, slug: clip.slug }));
     return {
-      counts: {
-        posts: posts.length,
-        drafts: posts.filter((post) => post.draft).length,
-        clips: clips.length,
-        images: images.length,
-      },
-      orphanClips,
-      unreferencedImages: images
-        .filter((image) => image.references.length === 0)
-        .map((image) => image.path),
-      recentPosts: posts
-        .sort((left, right) => (
-          right.updatedAt ?? right.publishedAt
-        ).localeCompare(left.updatedAt ?? left.publishedAt))
-        .slice(0, 8)
-        .map(({ body: _body, ...post }) => post),
+      ...overview,
       latestPublish: latest ? {
         id: latest.id,
         status: latest.status,
@@ -400,9 +364,6 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
         release: latest.releaseId,
         log: latest.log.split('\n').filter(Boolean),
       } : undefined,
-      storageBytes: await directoryBytes(config.contentRoot),
-      clipStorageBytes: await directoryBytes(resolve(config.contentRoot, 'clips')),
-      imageStorageBytes: await directoryBytes(resolve(config.contentRoot, 'images')),
     };
   });
 

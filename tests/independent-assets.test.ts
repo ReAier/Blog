@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -41,6 +41,32 @@ function post(slug: string, body: string): PostDocument {
 }
 
 describe('independent image assets', () => {
+  it('shares only display metadata and detects changed or removed originals', async () => {
+    const root = await createRoot();
+    const service = new ImageService({ contentRoot: root });
+    const sharp = (await import('sharp')).default;
+    const path = join(root, 'images', 'gallery.png');
+    const png = (width: number) => sharp({
+      create: { width, height: 5, channels: 3, background: '#c83d70' },
+    }).png().toBuffer();
+    await writeFile(path, await png(40));
+    const [first, concurrent] = await Promise.all([service.describe(path), service.describe(path)]);
+    expect(first).toBe(concurrent);
+    expect(first).toBe(await service.describe(path));
+    expect(first).toMatchObject({ width: 40, height: 5 });
+    expect(Object.values(first).some(Buffer.isBuffer)).toBe(false);
+    await writeFile(path, await png(640));
+    const replaced = await service.describe(path);
+    expect(replaced.width).toBe(640);
+    expect(replaced.sha256).not.toBe(first.sha256);
+    await rm(path);
+    await expect(service.describe(path)).rejects.toMatchObject({ code: 'ENOENT' });
+    await writeFile(path, 'unreadable');
+    await expect(service.describe(path)).rejects.toThrow();
+    await writeFile(path, await png(200));
+    expect((await service.describe(path)).width).toBe(200);
+  });
+
   it('uploads without an article slug and deduplicates by normalized content hash', async () => {
     const root = await createRoot();
     const service = new ImageService({ contentRoot: root });
@@ -70,7 +96,7 @@ describe('independent reusable clips', () => {
       file: 'answer.ts',
       createdAt: '2026-08-14',
     }, 'export const answer = 42;\n');
-    await repository.createPost(post('first', '```clip\nslug: shared-answer\n```\n'));
+    await repository.createPost(post('first', '```clip\nslug: shared-answer\n```\n'.repeat(2)));
     await repository.createPost(post('second', '```clip\nslug: shared-answer\n```\n'));
 
     const clip = await repository.readClip('shared-answer');
@@ -82,6 +108,20 @@ describe('independent reusable clips', () => {
     expect(clip.codeRevision).toMatch(/^[a-f0-9]{64}$/);
     await expect(readFile(join(root, 'clips', 'shared-answer', 'meta.json'), 'utf8'))
       .resolves.toContain('"version": 1');
+  });
+
+  it('opens only the requested source while still validating every source on a full scan', async () => {
+    const root = await createRoot();
+    const repository = createContentRepository({ root });
+    for (const slug of ['first', 'second']) {
+      await repository.createClip(slug, {
+        title: slug, language: 'python', file: `${slug}.py`, createdAt: '2026-08-14',
+      }, 'print(42)\n');
+    }
+    await rm(join(root, 'clips', 'second', 'second.py'));
+    expect((await repository.listClipIndex()).map(({ slug }) => slug)).toEqual(['first', 'second']);
+    await expect(repository.readClip('first')).resolves.toMatchObject({ code: 'print(42)\n' });
+    await expect(repository.listClips()).rejects.toThrow(/second.*source file/);
   });
 
   it('allows referenced clips to be removed so publish validation can report the broken reference', async () => {

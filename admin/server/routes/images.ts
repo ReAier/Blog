@@ -1,14 +1,29 @@
 import { readFile } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { basename, extname } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { supportsThumbnail } from '../../shared/images';
 import type { AdminConfig } from '../config';
 import { resolveContentPath } from '../content/paths';
+import { listImageFiles } from '../content/images';
 import type { ContentRepository } from '../content/repository';
 import { ImageService } from '../images/service';
-import { imagePathFromId, paged, presentImage, sha256 } from '../http';
+import { imagePathFromId, presentImage, presentImagePage, sha256 } from '../http';
 import { moveImageToTrash, restoreTrashItem } from '../trash/service';
 import { configuredUploadLimit, MAX_IMAGE_BYTES } from '../limits';
-import { idParamsSchema, imageListQuerySchema, jsonSchema } from '../schemas';
+import { idParamsSchema, imageContentQuerySchema, imageListQuerySchema, jsonSchema } from '../schemas';
+
+const imageContentTypes: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.gif': 'image/gif',
+};
+
+function imageContentType(path: string) {
+  return imageContentTypes[extname(path).toLowerCase()] ?? 'application/octet-stream';
+}
 
 export async function registerImageRoutes(
   app: FastifyInstance,
@@ -20,13 +35,7 @@ export async function registerImageRoutes(
   app.get('/media/*', async (request, reply) => {
     const path = (request.params as { '*': string })['*'];
     const absolute = resolveContentPath(config.contentRoot, 'images', path);
-    const contentTypes: Record<string, string> = {
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.png': 'image/png',
-      '.webp': 'image/webp',
-    };
-    reply.type(contentTypes[extname(path).toLowerCase()] ?? 'application/octet-stream');
+    reply.type(imageContentType(path));
     reply.header('access-control-allow-origin', '*');
     reply.header('cross-origin-resource-policy', 'cross-origin');
     reply.header('cache-control', 'private, max-age=3600');
@@ -35,19 +44,19 @@ export async function registerImageRoutes(
 
   app.get('/api/images', { schema: jsonSchema({ querystring: imageListQuerySchema }) }, async (request) => {
     const query = request.query as { query?: string; page?: string };
-    let images = await Promise.all(
-      (await repository.listImages()).map((image) => presentImage(config, image)),
-    );
-    const search = query.query?.trim().toLowerCase();
-    if (search) images = images.filter((image) => image.name.toLowerCase().includes(search));
-    return paged(images, Number(query.page ?? 1));
+    return presentImagePage(config, query, imageService);
   });
 
-  app.get('/api/images/:id/content', { schema: { params: idParamsSchema } }, async (request, reply) => {
+  app.get('/api/images/:id/content', {
+    schema: { params: idParamsSchema, querystring: imageContentQuerySchema },
+  }, async (request, reply) => {
     const path = imagePathFromId((request.params as { id: string }).id);
     const absolute = resolveContentPath(config.contentRoot, 'images', path);
-    reply.type('image/webp').header('cache-control', 'private, max-age=3600');
-    return reply.send(await readFile(absolute));
+    reply.header('cache-control', 'private, max-age=3600');
+    if ((request.query as { size?: string }).size === 'thumbnail' && supportsThumbnail(path)) {
+      return reply.type('image/webp').send(await imageService.thumbnail(absolute));
+    }
+    return reply.type(imageContentType(path)).send(await readFile(absolute));
   });
 
   app.post('/api/images', { schema: jsonSchema() }, async (request, reply) => {
@@ -70,16 +79,13 @@ export async function registerImageRoutes(
       originalName: file.filename,
       bytes,
     });
-    const image = (await repository.listImages())
-      .find((item) => `images/${item.path}` === uploaded.relativePath);
-    if (!image) throw new Error('Uploaded image was not found in the content index.');
-    return reply.code(201).send(await presentImage(config, image));
+    return reply.code(201).send(await presentImage(config, basename(uploaded.relativePath), imageService));
   });
 
   app.delete('/api/images/:id', { schema: jsonSchema({ params: idParamsSchema }) }, async (request, reply) => {
     const path = imagePathFromId((request.params as { id: string }).id);
-    const image = (await repository.listImages()).find((item) => item.path === path);
-    if (!image) return reply.code(404).send({ code: 'CONTENT_NOT_FOUND' });
+    const files = await listImageFiles(config.contentRoot);
+    if (!files.includes(path)) return reply.code(404).send({ code: 'CONTENT_NOT_FOUND' });
     const bytes = await readFile(resolveContentPath(config.contentRoot, 'images', path));
     const trashId = await moveImageToTrash({
       contentRoot: config.contentRoot,

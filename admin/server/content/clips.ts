@@ -5,6 +5,7 @@ import type {
   ClipMetadata,
   ClipReference,
   ContentMutationOptions,
+  StoredPostDocument,
 } from '../../shared/content-types';
 import {
   ContentDuplicateError,
@@ -13,7 +14,7 @@ import {
 } from './errors';
 import { parsePostMarkdown } from './markdown';
 import { resolveContentPath } from './paths';
-import { readTextFile, sha256Revision, writeTextFileAtomic } from './storage';
+import { mapContentFiles, readTextFile, sha256Revision, writeTextFileAtomic } from './storage';
 
 const legacyClipFields = new Set([
   'title',
@@ -35,8 +36,6 @@ export interface ClipFence {
 
 interface PostSnapshot {
   slug: string;
-  path: string;
-  markdown: string;
   revision: string;
   fences: ClipFence[];
 }
@@ -214,14 +213,13 @@ async function listPostFiles(blogRoot: string): Promise<string[]> {
 }
 
 async function loadPosts(root: string): Promise<PostSnapshot[]> {
-  const posts: PostSnapshot[] = [];
-  for (const path of await listPostFiles(resolveContentPath(root, 'blog'))) {
+  const paths = await listPostFiles(resolveContentPath(root, 'blog'));
+  return mapContentFiles(paths, async (path) => {
     const snapshot = await readTextFile(path);
     const slug = basename(path, '.md');
-    parsePostMarkdown(snapshot.content, slug);
-    posts.push({ slug, path, markdown: snapshot.content, revision: snapshot.revision, fences: scanClipFences(snapshot.content) });
-  }
-  return posts;
+    const { body } = parsePostMarkdown(snapshot.content, slug);
+    return { slug, revision: snapshot.revision, fences: scanClipFences(body) };
+  });
 }
 
 async function directoryExists(path: string): Promise<boolean> {
@@ -261,7 +259,28 @@ function manifestText(metadata: ClipMetadata): string {
   return `${JSON.stringify({ version: 1, ...validateMetadata(metadata) }, null, 2)}\n`;
 }
 
-async function loadRegistry(root: string, references: Map<string, ClipReference[]>): Promise<ClipDocument[]> {
+type ClipMetadataEntry = Omit<ClipDocument, 'code' | 'codeRevision'>;
+
+export interface ClipIndexEntry extends ClipMetadataEntry {
+  load(): Promise<ClipDocument>;
+}
+
+function indexedClip(metadata: ClipMetadataEntry, sourcePath: string): ClipIndexEntry {
+  return {
+    ...metadata,
+    async load() {
+      const source = await readTextFile(sourcePath).catch((error) => {
+        if (error instanceof ContentNotFoundError) {
+          throw new ContentNotFoundError(`Clip "${metadata.slug}" source file does not exist: ${metadata.file}`);
+        }
+        throw error;
+      });
+      return { ...metadata, code: source.content, codeRevision: source.revision };
+    },
+  };
+}
+
+async function loadRegistry(root: string, references: Map<string, ClipReference[]>): Promise<ClipIndexEntry[]> {
   const clipsRoot = resolveContentPath(root, 'clips');
   let entries;
   try {
@@ -270,33 +289,29 @@ async function loadRegistry(root: string, references: Map<string, ClipReference[
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
-  const documents: ClipDocument[] = [];
-  for (const entry of entries.filter((item) => item.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+  const directories = entries.filter((item) => item.isDirectory()).sort((a, b) => a.name.localeCompare(b.name));
+  return mapContentFiles(directories, async (entry) => {
     const slug = validateSlug(entry.name);
     const directory = resolveContentPath(clipsRoot, slug);
     const manifestSnapshot = await readTextFile(resolveContentPath(directory, 'meta.json'));
     const manifest = parseManifest(manifestSnapshot.content, slug);
-    const source = await readTextFile(resolveContentPath(directory, manifest.file));
     const { version: _version, ...metadata } = manifest;
-    documents.push({
+    return indexedClip({
       slug,
       ...metadata,
-      code: source.content,
       metadataRevision: manifestSnapshot.revision,
-      codeRevision: source.revision,
       references: references.get(slug) ?? [],
-    });
-  }
-  return documents;
+    }, resolveContentPath(directory, manifest.file));
+  });
 }
 
-async function loadLegacy(root: string, posts: PostSnapshot[], references: Map<string, ClipReference[]>): Promise<ClipDocument[]> {
+function loadLegacy(root: string, posts: PostSnapshot[], references: Map<string, ClipReference[]>): ClipIndexEntry[] {
   const definitions = posts.flatMap((post) => post.fences
     .filter((fence): fence is ClipFence & { metadata: ClipMetadata } => Boolean(fence.metadata))
     .map((fence) => ({ post, fence })));
   const seenFiles = new Map<string, string>();
   const seenSlugs = new Map<string, string>();
-  const result: ClipDocument[] = [];
+  const result: ClipIndexEntry[] = [];
   for (const { post, fence } of definitions) {
     const previousFile = seenFiles.get(fence.metadata.file);
     if (previousFile) throw new ContentDuplicateError(`Duplicate clip file: ${fence.metadata.file}`, { posts: [previousFile, post.slug] });
@@ -304,45 +319,42 @@ async function loadLegacy(root: string, posts: PostSnapshot[], references: Map<s
     if (previousSlug) throw new ContentDuplicateError(`Duplicate clip slug: ${fence.slug}`, { posts: [previousSlug, post.slug] });
     seenFiles.set(fence.metadata.file, post.slug);
     seenSlugs.set(fence.slug, post.slug);
-    const source = await readTextFile(resolveContentPath(root, 'clips', fence.metadata.file)).catch((error) => {
-      if (error instanceof ContentNotFoundError) {
-        throw new ContentNotFoundError(`Clip "${fence.slug}" source file does not exist: ${fence.metadata.file}`);
-      }
-      throw error;
-    });
-    result.push({
+    result.push(indexedClip({
       slug: fence.slug,
       ...fence.metadata,
-      code: source.content,
       metadataRevision: post.revision,
-      codeRevision: source.revision,
       references: references.get(fence.slug) ?? [],
-    });
+    }, resolveContentPath(root, 'clips', fence.metadata.file)));
   }
   return result;
 }
 
-export async function listClips(root: string): Promise<ClipDocument[]> {
-  const posts = await loadPosts(root);
+export async function listClipIndex(root: string, source?: readonly StoredPostDocument[]): Promise<ClipIndexEntry[]> {
+  const posts = source
+    ? source.map(({ slug, revision, body }) => ({ slug, revision, fences: scanClipFences(body) }))
+    : await loadPosts(root);
   const references = new Map<string, ClipReference[]>();
   for (const post of posts) {
-    for (const fence of post.fences) {
-      const list = references.get(fence.slug) ?? [];
-      if (!list.some((item) => item.postSlug === post.slug)) list.push({ postSlug: post.slug, kind: 'body' });
-      references.set(fence.slug, list);
+    for (const slug of new Set(post.fences.map((fence) => fence.slug))) {
+      const list = references.get(slug) ?? [];
+      list.push({ postSlug: post.slug, kind: 'body' });
+      references.set(slug, list);
     }
   }
   const registry = await loadRegistry(root, references);
   const registrySlugs = new Set(registry.map((clip) => clip.slug));
-  const legacy = (await loadLegacy(root, posts, references)).filter((clip) => !registrySlugs.has(clip.slug));
-  const all = [...registry, ...legacy].sort((left, right) => left.slug.localeCompare(right.slug));
-  return all;
+  const legacy = loadLegacy(root, posts, references).filter((clip) => !registrySlugs.has(clip.slug));
+  return [...registry, ...legacy].sort((left, right) => left.slug.localeCompare(right.slug));
+}
+
+export async function listClips(root: string): Promise<ClipDocument[]> {
+  return mapContentFiles(await listClipIndex(root), (entry) => entry.load());
 }
 
 export async function readClip(root: string, slug: string): Promise<ClipDocument> {
-  const clip = (await listClips(root)).find((item) => item.slug === slug);
+  const clip = (await listClipIndex(root)).find((item) => item.slug === slug);
   if (!clip) throw new ContentNotFoundError(`Clip does not exist: ${slug}`, { slug });
-  return clip;
+  return clip.load();
 }
 
 export async function createClip(

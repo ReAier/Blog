@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import sharp from 'sharp';
+import { thumbnailBounds } from '../../shared/images';
 
 export interface ImageServiceOptions {
   contentRoot: string;
@@ -21,8 +22,23 @@ function slugFileName(value: string): string {
   return stem || 'image';
 }
 
+async function describeImage(path: string, createdAt: string) {
+  const bytes = await readFile(path);
+  const { width, height } = await sharp(bytes).metadata();
+  return {
+    width: width ?? 0,
+    height: height ?? 0,
+    byteSize: bytes.byteLength,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    createdAt,
+  };
+}
+
 export class ImageService {
   readonly options: Required<ImageServiceOptions>;
+  private readonly metadata = new Map<string, { version: string; details: ReturnType<typeof describeImage> }>();
+  private activeThumbnails = 0;
+  private readonly thumbnailQueue: Array<() => void> = [];
 
   constructor(options: ImageServiceOptions) {
     this.options = {
@@ -32,6 +48,49 @@ export class ImageService {
       quality: 82,
       ...options,
     };
+  }
+
+  async describe(path: string) {
+    // Only cache the small display fields. Recheck file identity and timestamps
+    // on every use so replacing or restoring a file invalidates its old row.
+    const info = await stat(path, { bigint: true });
+    const version = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+    const previous = this.metadata.get(path);
+    this.metadata.delete(path);
+    if (previous?.version === version) {
+      this.metadata.set(path, previous);
+      return previous.details;
+    }
+    const details = describeImage(path, info.birthtime.toISOString());
+    this.metadata.set(path, { version, details });
+    if (this.metadata.size > 512) this.metadata.delete(this.metadata.keys().next().value!);
+    try {
+      return await details;
+    } catch (error) {
+      if (this.metadata.get(path)?.details === details) this.metadata.delete(path);
+      throw error;
+    }
+  }
+
+  async thumbnail(path: string) {
+    // Bound memory across concurrent grid requests. Passing a buffer keeps
+    // libvips from holding the original file open after the request on Windows.
+    if (this.activeThumbnails >= 3) {
+      await new Promise<void>((resume) => this.thumbnailQueue.push(resume));
+    } else {
+      this.activeThumbnails++;
+    }
+    try {
+      return await sharp(await readFile(path), { limitInputPixels: this.options.maxPixels })
+        .rotate()
+        .resize({ ...thumbnailBounds, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 78 })
+        .toBuffer();
+    } finally {
+      const next = this.thumbnailQueue.shift();
+      if (next) next();
+      else this.activeThumbnails--;
+    }
   }
 
   async upload(input: { originalName: string; bytes: Buffer; ownerPostSlug?: string }) {

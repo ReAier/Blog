@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildServer } from '../admin/server/app';
 import { createBackup } from '../admin/server/backups/service';
@@ -59,6 +60,105 @@ function postInput(slug: string, title = 'Created') {
 }
 
 describe('admin API client contract', () => {
+  it('filters and pages the image index before opening image files', async () => {
+    const { app, database, contentRoot } = await fixture();
+    try {
+      // Non-decodable off-page files would fail a scan that opened every image.
+      const folder = join(contentRoot, 'images');
+      await Promise.all(Array.from({ length: 50 }, (_, index) => writeFile(join(folder, `a${index}.webp`), 'skip')));
+      const bytes = await sharp({ create: { width: 3, height: 2, channels: 3, background: '#ccffee' } }).webp().toBuffer();
+      await writeFile(join(folder, 'z-last.webp'), bytes);
+      const page = await app.inject({ method: 'GET', url: '/api/images?page=2' });
+      expect(page.statusCode, page.body).toBe(200);
+      expect(page.json()).toMatchObject({
+        page: 2, total: 51, items: [{ name: 'z-last.webp', byteSize: bytes.byteLength, width: 3, height: 2 }],
+      });
+      const filtered = await app.inject({ method: 'GET', url: '/api/images?query=LAST' });
+      expect(filtered.json()).toMatchObject({ page: 1, total: 1, items: [{ name: 'z-last.webp' }] });
+      const dashboard = await app.inject({ method: 'GET', url: '/api/dashboard' });
+      expect(dashboard.json()).toMatchObject({
+        counts: { images: 51, posts: 1, drafts: 1 },
+        imageStorageBytes: 50 * 4 + bytes.byteLength,
+      });
+      expect(dashboard.json().unreferencedImages).toHaveLength(51);
+      expect(dashboard.json().recentPosts[0]).not.toHaveProperty('body');
+    } finally {
+      await app.close();
+      database.close();
+    }
+  });
+
+  it('keeps the original intact when serving cacheable, bounded library thumbnails', async () => {
+    const { app, database, contentRoot } = await fixture();
+    try {
+      const bytes = await sharp({ create: { width: 900, height: 1200, channels: 3, background: '#aaccee' } }).png().toBuffer();
+      const path = join(contentRoot, 'images', 'demo file.png');
+      await writeFile(path, bytes);
+      const list = await app.inject({ method: 'GET', url: '/api/images' });
+      const image = list.json().items[0];
+      const thumb = await app.inject({ method: 'GET', url: image.url + '?size=thumbnail&v=' + image.sha256.slice(0, 12) });
+      expect(thumb.statusCode).toBe(200);
+      expect(thumb.headers['cache-control']).toContain('private');
+      expect(thumb.headers['content-type']).toContain('image/webp');
+      expect(await sharp(thumb.rawPayload).metadata()).toMatchObject({ width: 270, height: 360 });
+      const original = await app.inject({ method: 'GET', url: image.url });
+      expect(original.headers['content-type']).toContain('image/png');
+      expect(original.rawPayload.equals(bytes)).toBe(true);
+      expect((await readFile(path)).equals(bytes)).toBe(true);
+      expect((await app.inject({ method: 'GET', url: image.url + '?size=anything' })).statusCode).toBe(400);
+    } finally {
+      await app.close();
+      database.close();
+    }
+  });
+
+  it('counts only same-site media references in the dashboard, including encoded paths', async () => {
+    const { app, database, contentRoot } = await fixture();
+    try {
+      const assets = ['uploaded file.webp', 'foreign.webp'];
+      for (const file of assets) await writeFile(join(contentRoot, 'images', file), 'metadata only');
+      const input = postInput('linked');
+      input.body = '![Own](https://blog.reaier.top/media/uploaded%20file.webp?v=1)\n![External](https://example.org/media/foreign.webp)';
+      const post = await app.inject({ method: 'POST', url: '/api/posts', headers: writeHeaders, payload: input });
+      expect(post.statusCode, post.body).toBe(201);
+      const overview = await app.inject({ method: 'GET', url: '/api/dashboard' });
+      expect(overview.json().unreferencedImages).toEqual(['foreign.webp']);
+    } finally {
+      await app.close();
+      database.close();
+    }
+  });
+
+  it('reuses versioned preview styles and only loads math styles for formulas', async () => {
+    const { app, database } = await fixture();
+    try {
+      const preview = async (markdown: string) => {
+        const response = await app.inject({
+          method: 'POST', url: '/api/previews/instant?styles=linked', headers: writeHeaders, payload: { markdown },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json().html as string;
+      };
+      const first = await preview('## Small edit');
+      const second = await preview('A formula $x^2$.');
+      const href = first.match(/href="(\/preview-assets\/site-[a-f0-9]+\.css)"/)?.[1];
+      expect(href).toBeTruthy();
+      expect(first).not.toContain('/preview-assets/katex-');
+      expect(first).not.toContain('--article-glass-surface:');
+      expect(second).toContain(href);
+      expect(second).toContain('/preview-assets/katex-');
+      const style = await app.inject({ method: 'GET', url: href! });
+      expect(style.headers['content-type']).toContain('text/css');
+      expect(style.headers['cache-control']).toContain('immutable');
+      expect(style.body).toContain('--article-glass-surface:');
+      expect(style.body).toContain('--ink-color:');
+      expect(style.body).not.toContain("@import './");
+    } finally {
+      await app.close();
+      database.close();
+    }
+  });
+
   it('returns paged post lists and accepts the structured editor payload', async () => {
     const { app, database } = await fixture();
     const list = await app.inject({ method: 'GET', url: '/api/posts?status=draft&page=1' });
@@ -72,6 +172,8 @@ describe('admin API client contract', () => {
     });
     expect(created.statusCode, created.body).toBe(201);
     expect(created.json()).toMatchObject({ slug: 'created-post', title: 'Created', body: '# Body\n' });
+    const filtered = await app.inject({ method: 'GET', url: '/api/posts?query=owner' });
+    expect(filtered.json()).toMatchObject({ total: 1, tags: ['Admin'], counts: { all: 2, drafts: 2 } });
 
     const updated = await app.inject({
       method: 'PUT',
@@ -310,6 +412,12 @@ describe('admin API client contract', () => {
     }
 
     const response = await app.inject({ method: 'GET', url: '/api/clips?language=cpp' });
+    const summaries = await app.inject({ method: 'GET', url: '/api/clips?language=cpp&view=summary' });
+    expect(response.json().items[0]).toHaveProperty('code');
+    expect(summaries.json().items[0]).not.toHaveProperty('code');
+    expect(summaries.json().items[0]).not.toHaveProperty('revision');
+    expect(summaries.json().items[0]).toMatchObject({ slug: 'cpp-sample', language: 'cpp', file: 'sample.cpp' });
+    expect(response.json().items[0].revision).toBeTruthy();
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
       items: [{ slug: 'cpp-sample', language: 'cpp' }],

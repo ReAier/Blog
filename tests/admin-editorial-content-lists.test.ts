@@ -7,6 +7,14 @@ const readAdmin = (path: string) => readFile(
 );
 
 describe('admin editorial content lists', () => {
+  it('excludes programmatic file inputs from mobile action layout and keyboard order', async () => {
+    for (const name of ['Posts', 'Clips', 'Backups']) {
+      const page = await readAdmin(`pages/${name}Page.tsx`);
+      expect(page).toMatch(/<input\s+ref=\{\w+\}\s+hidden\s+type="file"/);
+    }
+    expect(await readAdmin('styles.css')).not.toMatch(/\.page-actions\s*>\s*\*\s*\{[^}]*width:\s*100%/);
+  });
+
   it('uses one editorial row vocabulary across dashboard, posts, and clips', async () => {
     const [dashboard, posts, clips] = await Promise.all([
       readAdmin('pages/DashboardPage.tsx'),

@@ -2,10 +2,10 @@
 import { endpoint, fileForm, queryString, request } from './transport';
 
 export const clipsApi = {
-  listClips: (options: { query?: string; language?: string; page?: number } = {}) => (
-    request<ClipPageResult>(`/clips${queryString(options)}`)
+  listClips: (options: { query?: string; language?: string; page?: number } = {}, signal?: AbortSignal) => (
+    request<ClipPageResult>(`/clips${queryString({ ...options, view: 'summary' })}`, { signal })
   ),
-  getClip: (slug: string) => request<ClipDocument>(`/clips/${encodeURIComponent(slug)}`),
+  getClip: (slug: string, signal?: AbortSignal) => request<ClipDocument>(`/clips/${encodeURIComponent(slug)}`, { signal }),
   createClip: (input: ClipSaveInput) => request<ClipDocument>('/clips', { method: 'POST', body: input }),
   saveClip: (input: ClipSaveInput, revision: string) => request<ClipDocument>(
     `/clips/${encodeURIComponent(input.slug)}`,

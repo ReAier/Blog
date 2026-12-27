@@ -1,5 +1,6 @@
-﻿import { readFile, readdir, stat } from 'node:fs/promises';
-import { basename, extname, posix, relative } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
+import { basename, extname, relative } from 'node:path';
+import { managedImagePath } from '../../shared/images';
 import type {
   ImageAsset,
   ImageReference,
@@ -7,9 +8,13 @@ import type {
   StoredPostDocument,
 } from '../../shared/content-types';
 import { resolveContentPath } from './paths';
-import { sha256Revision } from './storage';
+import { mapContentFiles, sha256Revision } from './storage';
 
 const imageExtensions = new Set(['.avif', '.gif', '.jpeg', '.jpg', '.png', '.svg', '.webp']);
+
+export function isImageFile(name: string): boolean {
+  return imageExtensions.has(extname(name).toLowerCase());
+}
 
 function withoutFencedCode(markdown: string): string {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
@@ -66,19 +71,6 @@ export function scanPostImageReferences(post: PostDocument): ImageReference[] {
   return references;
 }
 
-function contentImagePath(value: string): string | undefined {
-  const clean = value.split(/[?#]/, 1)[0].replace(/\\/g, '/');
-  if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean)) return undefined;
-  if (clean.startsWith('/media/')) {
-    const publicPath = posix.normalize(clean.slice('/media/'.length));
-    return publicPath.startsWith('../') || publicPath === '.' ? undefined : publicPath;
-  }
-  if (clean.startsWith('/')) return undefined;
-  const normalized = posix.normalize(posix.join('blog', clean));
-  if (!normalized.startsWith('images/')) return undefined;
-  return normalized.slice('images/'.length);
-}
-
 async function listImagePaths(root: string): Promise<string[]> {
   let entries;
   try {
@@ -92,39 +84,42 @@ async function listImagePaths(root: string): Promise<string[]> {
     const path = resolveContentPath(root, entry.name);
     if (entry.isDirectory()) {
       paths.push(...await listImagePaths(path));
-    } else if (entry.isFile() && imageExtensions.has(extname(entry.name).toLowerCase())) {
+    } else if (entry.isFile() && isImageFile(entry.name)) {
       paths.push(path);
     }
   }
   return paths;
 }
 
-export async function listImages(
-  root: string,
-  posts: StoredPostDocument[],
-): Promise<ImageAsset[]> {
+export async function listImageFiles(root: string): Promise<string[]> {
   const imagesRoot = resolveContentPath(root, 'images');
-  const references = posts.flatMap(scanPostImageReferences);
+  return (await listImagePaths(imagesRoot))
+    .map((file) => relative(imagesRoot, file).replace(/\\/g, '/'))
+    .sort((left, right) => left.localeCompare(right));
+}
+
+export function indexImageReferences(posts: readonly PostDocument[], siteOrigin?: string) {
   const referencesByPath = new Map<string, ImageReference[]>();
-  for (const reference of references) {
-    const path = contentImagePath(reference.value);
+  for (const reference of posts.flatMap(scanPostImageReferences)) {
+    const path = managedImagePath(reference.value, siteOrigin);
     if (!path) continue;
     const existing = referencesByPath.get(path) ?? [];
     existing.push(reference);
     referencesByPath.set(path, existing);
   }
+  return referencesByPath;
+}
 
-  const assets = await Promise.all((await listImagePaths(imagesRoot)).map(async (path) => {
-    const content = await readFile(path);
-    const info = await stat(path);
-    const assetPath = relative(imagesRoot, path).replace(/\\/g, '/');
+export async function listImages(root: string, posts: StoredPostDocument[]): Promise<ImageAsset[]> {
+  const references = indexImageReferences(posts);
+  return mapContentFiles(await listImageFiles(root), async (path) => {
+    const content = await readFile(resolveContentPath(root, 'images', path));
     return {
-      path: assetPath,
+      path,
       fileName: basename(path),
-      byteSize: info.size,
+      byteSize: content.byteLength,
       revision: sha256Revision(content),
-      references: referencesByPath.get(assetPath) ?? [],
+      references: references.get(path) ?? [],
     };
-  }));
-  return assets.sort((left, right) => left.path.localeCompare(right.path));
+  });
 }

@@ -134,21 +134,30 @@ export function observePreviewTheme(
   return () => observer.disconnect();
 }
 
+type PreviewStyle = string | { href: string };
+
+function previewStyle(style: PreviewStyle) {
+  if (!style) return '';
+  return typeof style === 'string'
+    ? `<style>${safeStyleText(style)}</style>`
+    : `<link rel="stylesheet" href="${escapeHtml(style.href)}">`;
+}
+
 export function buildInstantPreviewDocument(
   renderedHtml: string,
-  siteCss: string,
-  katexCss: string,
+  siteCss: PreviewStyle,
+  katexCss: PreviewStyle,
 ): string {
   return `<!doctype html>
 <html lang="zh-CN" data-theme="dark" data-accent="rose" data-background="default">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<base href="/">
-<style>${safeStyleText(siteCss)}</style>
-<style>${safeStyleText(katexCss)}</style>
+${typeof siteCss === 'string' ? '<base href="/">' : ''}
+${previewStyle(siteCss)}
+${previewStyle(katexCss)}
 <style>
-html,body{min-height:100%;background-color:transparent!important;background-image:none!important}.page-background{display:none!important}.instant-preview-main{padding:clamp(20px,4vw,46px) 0 72px;background:transparent}.instant-preview-layout{grid-template-columns:minmax(0,var(--reading));justify-content:center}.instant-preview-layout>.prose{min-width:0}.instant-preview-empty{color:var(--muted)}
+html,body{min-width:0}html,body{min-height:100%;background-color:transparent!important;background-image:none!important}body::before,.page-background{display:none!important}.instant-preview-main{padding:clamp(20px,4vw,46px) 0 72px;background:transparent}.instant-preview-layout{grid-template-columns:minmax(0,var(--reading));justify-content:center}.instant-preview-layout>.prose{min-width:0}.instant-preview-empty{color:var(--muted)}
 </style>
 </head>
 <body data-page-kind="article">

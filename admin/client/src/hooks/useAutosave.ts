@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 type Fingerprint = () => string;
@@ -13,19 +13,18 @@ export function useAutosave(
 ) {
   const [state, setState] = useState<SaveState>('idle');
   const [error, setError] = useState<string>();
-  const mounted = useRef(false);
-  const saving = useRef(false);
-  const queued = useRef(false);
-  const queuedForce = useRef(false);
+  const saving = useRef<{ queued: boolean; force: boolean } | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const baseline = useRef<string | undefined>(undefined);
   const saveRef = useRef(save);
-  const fingerprintRef = useRef(fingerprint);
-  const dependenciesFingerprintRef = useRef('');
+  const enabledRef = useRef(enabled);
+  // Avoid serializing the entire manuscript on preview, focus or status updates.
+  const currentFingerprint = useMemo(fingerprint, [...dependencies, resetKey]);
+  const baseline = useRef(currentFingerprint);
+  const dependenciesFingerprintRef = useRef(currentFingerprint);
   const resetKeyRef = useRef(resetKey);
   saveRef.current = save;
-  fingerprintRef.current = fingerprint;
-  dependenciesFingerprintRef.current = fingerprint();
+  enabledRef.current = enabled;
+  dependenciesFingerprintRef.current = currentFingerprint;
 
   const clearTimer = useCallback(() => {
     if (timer.current !== undefined) {
@@ -35,61 +34,70 @@ export function useAutosave(
   }, []);
 
   const saveNow = useCallback(async (force = true) => {
-    if (!enabled) return;
+    if (!enabledRef.current) return;
     clearTimer();
     if (saving.current) {
-      queued.current = true;
-      queuedForce.current ||= force;
+      saving.current.queued = true;
+      saving.current.force ||= force;
       return;
     }
-    saving.current = true;
+    const request = { queued: false, force: false };
+    saving.current = request;
     setState('saving');
     setError(undefined);
     const submittedFingerprint = dependenciesFingerprintRef.current;
     try {
       const savedFingerprint = await saveRef.current();
+      if (saving.current !== request) return;
       baseline.current = savedFingerprint ?? submittedFingerprint;
       setState('saved');
     } catch (reason) {
+      if (saving.current !== request) return;
       setState('error');
       setError(reason instanceof Error ? reason.message : '保存失败');
       throw reason;
     } finally {
-      saving.current = false;
-      if (queued.current) {
-        queued.current = false;
-        const forceQueuedSave = queuedForce.current;
-        queuedForce.current = false;
-        if (forceQueuedSave) {
+      if (saving.current === request) {
+        saving.current = null;
+        if (request.force && enabledRef.current) {
           void saveNow(true).catch(() => undefined);
-        } else if (dependenciesFingerprintRef.current !== baseline.current) {
+        } else if (request.queued && dependenciesFingerprintRef.current !== baseline.current) {
           setState('dirty');
-          timer.current = window.setTimeout(() => void saveNow(false).catch(() => undefined), delay);
+          if (enabledRef.current) timer.current = window.setTimeout(() => void saveNow(false).catch(() => undefined), delay);
         }
       }
     }
-  }, [clearTimer, delay, enabled]);
+  }, [clearTimer, delay]);
 
   useEffect(() => {
-    const currentFingerprint = fingerprintRef.current();
-    dependenciesFingerprintRef.current = currentFingerprint;
-    if (!mounted.current || resetKeyRef.current !== resetKey) {
-      mounted.current = true;
+    if (resetKeyRef.current !== resetKey) {
+      saving.current = null;
       resetKeyRef.current = resetKey;
       baseline.current = currentFingerprint;
       clearTimer();
+      setState('idle');
+      setError(undefined);
       return;
     }
-    if (currentFingerprint === baseline.current) return;
+    // Until the response arrives, even an undo to the old baseline may need a new save.
+    if (saving.current) {
+      saving.current.queued = true;
+      return;
+    }
+    if (currentFingerprint === baseline.current) {
+      setState((previous) => previous === 'dirty' ? 'idle' : previous);
+      return;
+    }
     setState('dirty');
     clearTimer();
     if (enabled) timer.current = window.setTimeout(() => void saveNow(false).catch(() => undefined), delay);
     return clearTimer;
-  // The caller intentionally owns the dependency list for draft changes.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...dependencies, delay, enabled, resetKey, clearTimer, saveNow]);
+  }, [currentFingerprint, delay, enabled, resetKey, clearTimer, saveNow]);
 
-  useEffect(() => clearTimer, [clearTimer]);
+  useEffect(() => () => {
+    saving.current = null;
+    clearTimer();
+  }, [clearTimer]);
 
   return { state, error, saveNow };
 }

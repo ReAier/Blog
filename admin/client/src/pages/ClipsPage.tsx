@@ -4,8 +4,9 @@ import { api } from '../api/client';
 import { useConfirmDialog } from '../context/ConfirmDialogContext';
 import { BlogSelect } from '../components/BlogSelect';
 import { ClipImportDialog, type ClipImportFields } from '../components/ClipImportDialog';
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, formatDate } from '../components/ui';
-import { useApiResource } from '../hooks/useApiResource';
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, SearchIcon, formatDate } from '../components/ui';
+import { Pagination } from '../components/Pagination';
+import { usePagedResource } from '../hooks/usePagedResource';
 import {
   CLIP_IMPORT_ACCEPT,
   clipLanguageLabel,
@@ -32,18 +33,17 @@ function emptyImportFields(): ClipImportFields {
 
 export function ClipsPage() {
   const confirmAction = useConfirmDialog();
-  const [query, setQuery] = useState('');
-  const [language, setLanguage] = useState('');
   const [message, setMessage] = useState<string>();
   const [importBusy, setImportBusy] = useState(false);
   const [deletingSlug, setDeletingSlug] = useState<string>();
   const [importFile, setImportFile] = useState<File>();
   const [importFields, setImportFields] = useState<ClipImportFields>(emptyImportFields);
   const importInput = useRef<HTMLInputElement>(null);
-  const { data, loading, error, reload } = useApiResource(
-    () => api.listClips({ query, language }),
-    [query, language],
+  const { query, setQuery, filters, setFilters, data, loading, error, reload, pagination } = usePagedResource(
+    { language: '' },
+    api.listClips,
   );
+  const { language } = filters;
   const languages = data?.languages ?? [];
 
   const selectImportFile = (event: ChangeEvent<HTMLInputElement>) => {
@@ -132,7 +132,7 @@ export function ClipsPage() {
           <>
             <input
               ref={importInput}
-              className="visually-hidden-input"
+              hidden
               type="file"
               accept={CLIP_IMPORT_ACCEPT}
               onChange={selectImportFile}
@@ -145,7 +145,7 @@ export function ClipsPage() {
       {message && <div className="inline-notice" role="status">{message}<button type="button" aria-label="关闭提示" onClick={() => setMessage(undefined)}>×</button></div>}
       <section className="toolbar paper-strip" aria-label="剪切板筛选">
         <form className="search-field post-title-search" role="search" onSubmit={(event) => event.preventDefault()}>
-          <span aria-hidden="true">⌕</span><label className="sr-only" htmlFor="clip-search">搜索剪切板文件名</label>
+          <SearchIcon /><label className="sr-only" htmlFor="clip-search">搜索剪切板文件名</label>
           <input id="clip-search" type="search" placeholder="按文件名搜索" value={query} onChange={(event) => setQuery(event.target.value)} />
         </form>
         <div className="compact-select">
@@ -157,12 +157,14 @@ export function ClipsPage() {
               { value: '', label: '全部' },
               ...languages.map((item) => ({ value: item, label: clipLanguageLabel(item) })),
             ]}
-            onChange={setLanguage}
+            onChange={(value) => setFilters({ language: value })}
           />
         </div>
       </section>
       {loading ? <LoadingBlock /> : error ? <ErrorBlock message={error} onRetry={reload} /> : !data?.items.length ? (
-        <EmptyBlock title="剪切板还是空的" detail="把经常复用的实现整理为独立剪切内容。" action={<Link className="primary-button" to="/clips/new">新建剪切内容</Link>} />
+        query || language
+          ? <EmptyBlock title="没有匹配的剪切内容" detail="换个文件名或语言再试一下。" />
+          : <EmptyBlock title="剪切板还是空的" detail="把经常复用的实现整理为独立剪切内容。" action={<Link className="primary-button" to="/clips/new">新建剪切内容</Link>} />
       ) : (
         <section className="editorial-resource-list clip-resource-list" aria-label="剪切板列表">
           {data.items.map((clip) => (
@@ -185,7 +187,9 @@ export function ClipsPage() {
               </div>
             </article>
           ))}
-        </section>      )}
+        </section>
+      )}
+      <Pagination {...pagination} />
       {importFile && (
         <ClipImportDialog
           file={importFile}

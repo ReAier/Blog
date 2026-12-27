@@ -4,6 +4,7 @@ import { App } from './App';
 import { AuthProvider } from './context/AuthContext';
 import { initializeAppearance } from './lib/preferences';
 import './styles.css';
+import './styles/workspace.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root mount point');

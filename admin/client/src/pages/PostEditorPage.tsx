@@ -1,20 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiConflictError } from '../api/client';
 import { useConfirmDialog } from '../context/ConfirmDialogContext';
 import { useAuth } from '../context/AuthContext';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../components/MarkdownEditor';
 import { BlogDateField } from '../components/BlogDateField';
+import { ResourcePicker } from '../components/ResourcePicker';
+import { MetadataHeading } from '../components/MetadataHeading';
 import { Dialog } from '../components/Dialog';
 import { CoverPickerDialog, TagPickerDialog } from '../components/PostMetadataPickers';
 import { ErrorBlock, LoadingBlock, formatDate } from '../components/ui';
 import { useAutosave } from '../hooks/useAutosave';
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 import { automaticPostSlug, todayInShanghai } from '../lib/content-defaults';
-import { createImageMarkdown, imageAssetMatchesPath } from '../lib/editor-actions';
+import { createImageMarkdown, imageThumbnailUrl, managedCoverUrl } from '../lib/editor-actions';
 import { reconcileSavedDraft } from '../lib/save-reconciliation';
-import { applyPreviewTheme, observePreviewTheme } from '../lib/preview';
-import { renderMermaidPreview } from '../../../../src/lib/mermaid-renderer';
+import { observePreviewTheme } from '../lib/preview';
+import { usePostPreview } from '../hooks/usePostPreview';
 import type {
   ClipSummary,
   ImageAsset,
@@ -58,7 +60,7 @@ function equalDraft(left: PostSaveInput, right: PostSaveInput): boolean {
 
 export function PostEditorPage() {
   const confirmAction = useConfirmDialog();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
   const { slug = 'new' } = useParams();
   const navigate = useNavigate();
   const isNew = slug === 'new';
@@ -80,19 +82,19 @@ export function PostEditorPage() {
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [showCoverPicker, setShowCoverPicker] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [clips, setClips] = useState<ClipSummary[]>([]);
-  const [images, setImages] = useState<ImageAsset[]>([]);
+  const [uploadedImage, setUploadedImage] = useState<ImageAsset>();
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [historyEntries, setHistoryEntries] = useState<PostHistoryEntry[]>([]);
   const [historyRevision, setHistoryRevision] = useState<PostHistoryRevision>();
   const [historyBusy, setHistoryBusy] = useState(false);
   const [resourceBusy, setResourceBusy] = useState(false);
   const [clipInsertBusy, setClipInsertBusy] = useState(false);
-  const [preview, setPreview] = useState('');
-  const [previewSource, setPreviewSource] = useState({ html: '', body: '' });
+  const [mobilePane, setMobilePane] = useState<'write' | 'preview'>('write');
+  const [narrowLayout] = useState(() => window.matchMedia('(max-width: 900px)'));
+  const [compact, setCompact] = useState(narrowLayout.matches);
+  const previewVisible = !compact || mobilePane === 'preview';
   const [previewTheme, setPreviewTheme] = useState({ theme: 'dark', accent: 'rose', background: 'default' });
-  const [clipQuery, setClipQuery] = useState('');
-  const [imageQuery, setImageQuery] = useState('');
+  const coverUrl = managedCoverUrl(draft.frontmatter.cover, user?.siteOrigin);
   const clipInsertOffsetRef = useRef<number | null>(null);
   const historyGroupRef = useRef<string | undefined>(undefined);
   const draftRef = useRef(draft);
@@ -110,19 +112,26 @@ export function PostEditorPage() {
   }, [navigate]);
 
   useEffect(() => {
-    if (isNew) return;
+    // Creating a post replaces /new in place. Reloading it would overwrite edits
+    // made between submitting the draft and receiving the server response.
+    if (isNew || (revisionRef.current && persistedSlugRef.current === slug)) return;
+    const controller = new AbortController();
     setLoaded(false);
-    api.getPost(slug)
+    setLoadError(undefined);
+    api.getPost(slug, controller.signal)
       .then((post) => {
+        if (controller.signal.aborted) return;
         setDraft(postToInput(post));
         revisionRef.current = post.revision;
         setRevision(post.revision);
         setLoadBaselineKey(post.revision);
         persistedSlugRef.current = post.slug;
         setLoaded(true);
-        void api.listImages().then((result) => setImages(result.items)).catch(() => undefined);
       })
-      .catch((reason) => setLoadError(reason instanceof Error ? reason.message : '文章加载失败'));
+      .catch((reason) => {
+        if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : '文章加载失败');
+      });
+    return () => controller.abort();
   }, [isNew, slug]);
 
   const draftFingerprint = useCallback((value: PostSaveInput = draftRef.current) => JSON.stringify({
@@ -181,11 +190,12 @@ export function PostEditorPage() {
     return draftFingerprint(postToInput(saved));
   }, [draftFingerprint, persistDraft]);
 
+  const canSave = loaded && Boolean(draft.frontmatter.title && draft.frontmatter.description);
   const { state: saveState, error: saveError, saveNow } = useAutosave(
     save,
     [draft],
     800,
-    loaded && Boolean(draft.frontmatter.title && draft.frontmatter.description),
+    canSave,
     () => draftFingerprint(draft),
     loadBaselineKey,
   );
@@ -205,43 +215,26 @@ export function PostEditorPage() {
   );
 
   const manualSave = async () => {
+    if (!canSave) return;
     historyGroupRef.current = `manual-${crypto.randomUUID()}`;
-    await saveNow();
+    await saveNow().catch(() => undefined);
   };
 
   useEffect(() => {
-    let active = true;
-    const timer = window.setTimeout(() => {
-      const request = canRenderInstantPreview || isNew
-        ? api.previewInstant(draft.body)
-        : api.previewPost(slug);
-      void request.then((result) => {
-        if (active) {
-          setPreviewSource({ html: result.html, body: draft.body });
-        }
-      }).catch(() => {
-        if (active) setPreviewSource({ html: '<p>即时预览生成失败，请检查 Markdown。</p>', body: draft.body });
-      });
-    }, 250);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [canRenderInstantPreview, draft.body, isNew, slug]);
+    const update = () => setCompact(narrowLayout.matches);
+    narrowLayout.addEventListener('change', update);
+    return () => narrowLayout.removeEventListener('change', update);
+  }, [narrowLayout]);
 
   useEffect(() => observePreviewTheme(document.documentElement, setPreviewTheme), []);
 
-  useEffect(() => {
-    if (previewSource.body !== draft.body) return;
-    let active = true;
-    const html = applyPreviewTheme(previewSource.html, previewTheme);
-    void renderMermaidPreview(html, previewTheme.theme, () => active).then((rendered) => {
-      if (active) setPreview(rendered);
-    }).catch(() => {
-      if (active) setPreview(html);
-    });
-    return () => { active = false; };
-  }, [previewSource, previewTheme, draft.body]);
+  const instant = canRenderInstantPreview || isNew;
+  const previewBody = instant ? draft.body : undefined;
+  const savedRevision = instant ? undefined : revision;
+  const loadPreview = useCallback((signal: AbortSignal) => (
+    previewBody === undefined ? api.previewPost(slug) : api.previewInstant(previewBody, signal)
+  ), [previewBody, savedRevision, slug]);
+  const preview = usePostPreview(loadPreview, loaded && previewVisible, compact ? 0 : 250, previewTheme);
 
   const updateFrontmatter = <K extends keyof PostFrontmatter>(key: K, value: PostFrontmatter[K]) => {
     setDraft((current) => ({
@@ -251,26 +244,19 @@ export function PostEditorPage() {
   };
 
 
-  const openClipPicker = async () => {
+  const openClipPicker = () => {
     if (!editor) {
       setMessage('正文编辑器尚未就绪，请稍后重试。');
       return;
     }
     clipInsertOffsetRef.current = editor.getSelectionOffset();
     setMessage(undefined);
-    try {
-      if (!clips.length) setClips((await api.listClips()).items);
-      setShowClipPicker(true);
-    } catch (reason) {
-      clipInsertOffsetRef.current = null;
-      setMessage(reason instanceof Error ? reason.message : 'Clip 列表加载失败');
-    }
+    setShowClipPicker(true);
   };
 
-  const openImagePicker = async () => {
-    if (!images.length) {
-      setImages((await api.listImages()).items);
-    }
+  const openImagePicker = () => {
+    setUploadedImage(undefined);
+    setMessage(undefined);
     setShowImagePicker(true);
   };
 
@@ -278,22 +264,10 @@ export function PostEditorPage() {
     setResourceBusy(true);
     try {
       const result = await api.listPosts();
-      setAvailableTags([...new Set(result.items.flatMap((post) => post.tags))]);
+      setAvailableTags(result.tags ?? [...new Set(result.items.flatMap((post) => post.tags))]);
       setShowTagPicker(true);
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : '标签加载失败');
-    } finally {
-      setResourceBusy(false);
-    }
-  };
-
-  const openCoverPicker = async () => {
-    setResourceBusy(true);
-    try {
-      if (!images.length) setImages((await api.listImages()).items);
-      setShowCoverPicker(true);
-    } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : '图片加载失败');
     } finally {
       setResourceBusy(false);
     }
@@ -322,7 +296,6 @@ export function PostEditorPage() {
       setLoadBaselineKey(updated.revision);
       clipInsertOffsetRef.current = null;
       setShowClipPicker(false);
-      setClipQuery('');
       setMessage(`已插入 Clip：${clip.file}`);
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : '插入 Clip 失败');
@@ -331,29 +304,24 @@ export function PostEditorPage() {
     }
   };
 
-  const filteredClips = useMemo(() => {
-    const search = clipQuery.trim().toLocaleLowerCase();
-    return search ? clips.filter((clip) => clip.file.toLocaleLowerCase().includes(search)) : clips;
-  }, [clipQuery, clips]);
-
-  const filteredImages = useMemo(() => {
-    const search = imageQuery.trim().toLocaleLowerCase();
-    return search ? images.filter((image) => (image.originalName || image.name).toLocaleLowerCase().includes(search)) : images;
-  }, [imageQuery, images]);
-
   const uploadImage = async (file?: File) => {
     if (!file) return;
     setResourceBusy(true);
     setMessage(undefined);
     try {
       const image = await api.uploadImage(file);
-      setImages((current) => [image, ...current.filter((item) => item.id !== image.id)]);
+      setUploadedImage(image);
       setMessage(`图片已优化并上传：${image.name}`);
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : '图片上传失败');
     } finally {
       setResourceBusy(false);
     }
+  };
+
+  const insertImage = (image: ImageAsset) => {
+    editor?.insertText(createImageMarkdown({ alt: image.originalName || image.name, path: image.publicUrl }));
+    setShowImagePicker(false);
   };
 
   const openHistoryDialog = async () => {
@@ -435,17 +403,18 @@ export function PostEditorPage() {
   const acceptServerRevision = () => {
     if (conflict?.current) {
       setDraft(postToInput(conflict.current));
-      setRevision(conflict.revision || conflict.current.revision);
+      revisionRef.current = conflict.revision || conflict.current.revision;
+      setRevision(revisionRef.current);
+      setLoadBaselineKey(revisionRef.current);
     }
     setConflict(undefined);
   };
 
   const overwriteRevision = async () => {
-    if (!conflict?.revision) return;
-    setConflict(undefined);
-    const saved = await api.savePost(draft, conflict.revision, `conflict-${crypto.randomUUID()}`);
-    setDraft(postToInput(saved));
-    setRevision(saved.revision);
+    if (!conflict?.revision || !canSave || saveState === 'saving') return;
+    revisionRef.current = conflict.revision;
+    historyGroupRef.current = `conflict-${crypto.randomUUID()}`;
+    await saveNow().catch(() => undefined);
   };
 
   if (!loaded && !loadError) return <LoadingBlock label="正在铺开稿纸…" />;
@@ -467,7 +436,7 @@ export function PostEditorPage() {
           }[saveState]}</span>}
           {!isNew && <a className="secondary-button" href={api.postDownloadUrl(draft.slug)}>下载 .md</a>}
           {!isNew && <button className="secondary-button" type="button" onClick={() => void openHistoryDialog()}>历史</button>}
-          <button className="secondary-button" type="button" onClick={() => void manualSave()} disabled={saveState === 'saving'}>保存</button>
+          <button className="primary-button" type="button" onClick={() => void manualSave()} disabled={!canSave || saveState === 'saving'}>保存</button>
         </div>
       </header>
 
@@ -476,33 +445,61 @@ export function PostEditorPage() {
       {conflict && (
         <section className="conflict-banner" role="alert">
           <div><span className="conflict-mark">!</span><strong>内容版本冲突</strong><p>服务器上的稿件在你编辑期间发生了变化。请选择保留哪一个版本。</p></div>
-          <div><button type="button" className="secondary-button" onClick={acceptServerRevision}>载入服务器版本</button><button type="button" className="danger-button" onClick={() => void overwriteRevision()}>以本地版本覆盖</button></div>
+          <div>
+            <button type="button" className="secondary-button" disabled={!conflict.current || saveState === 'saving'} onClick={acceptServerRevision}>载入服务器版本</button>
+            <button type="button" className="danger-button" disabled={!conflict.revision || !canSave || saveState === 'saving'} onClick={() => void overwriteRevision()}>以本地版本覆盖</button>
+          </div>
         </section>
       )}
 
-      <div className="editor-grid">
-        <aside className="frontmatter-panel">
-          <div className="panel-heading"><span>01</span><div><p>Frontmatter</p><h1>文章信息</h1></div></div>
+      <div className="editor-grid" data-pane={mobilePane}>
+        <details className="frontmatter-panel" open>
+          <MetadataHeading title="文章信息" />
           <div className="frontmatter-form editor-info-form post-metadata-grid">
             <label className="field post-title-field"><span>标题</span><input value={draft.frontmatter.title} onChange={(event) => updateFrontmatter('title', event.target.value)} required /></label>
             <label className="field post-summary-field"><span>摘要</span><textarea rows={2} value={draft.frontmatter.description} onChange={(event) => updateFrontmatter('description', event.target.value)} required /><small>{draft.frontmatter.description.length} / 180</small></label>
             <div className="field post-date-field"><span>发布日期</span><BlogDateField ariaLabel="发布日期" value={draft.frontmatter.publishedAt} onChange={(value) => updateFrontmatter('publishedAt', value)} required /></div>
             <div className="field tag-control post-tags-field"><span>标签</span><div className="selected-tags">{draft.frontmatter.tags.length ? draft.frontmatter.tags.map((tag) => <button type="button" key={tag} title={`移除 ${tag}`} onClick={() => updateFrontmatter('tags', draft.frontmatter.tags.filter((item) => item !== tag))}>{tag} ×</button>) : <small>尚未选择标签</small>}</div><button className="secondary-button compact-action" type="button" disabled={resourceBusy} onClick={() => void openTagPicker()}>管理标签</button></div>
-            <div className="field cover-control post-cover-field"><span>封面</span>{draft.frontmatter.cover ? <div className="cover-preview">{images.find((image) => imageAssetMatchesPath(image, draft.frontmatter.cover)) && <img src={images.find((image) => imageAssetMatchesPath(image, draft.frontmatter.cover))?.url} alt="" />}<code>{draft.frontmatter.cover}</code></div> : <small>尚未选择封面</small>}<div className="field-actions"><button className="secondary-button compact-action" type="button" disabled={resourceBusy} onClick={() => void openCoverPicker()}>{draft.frontmatter.cover ? '更换封面' : '选择封面'}</button>{draft.frontmatter.cover && <button className="danger-text" type="button" onClick={() => updateFrontmatter('cover', undefined)}>清除</button>}</div></div>
+            <div className="field cover-control post-cover-field">
+              <span>封面</span>
+              {draft.frontmatter.cover ? (
+                <div className="cover-preview">
+                  {coverUrl && <img src={coverUrl} alt="" loading="lazy" decoding="async" />}
+                  <code title={draft.frontmatter.cover}>{draft.frontmatter.cover}</code>
+                </div>
+              ) : <small>尚未选择封面</small>}
+              <div className="field-actions">
+                <button className="secondary-button compact-action" type="button" disabled={resourceBusy} onClick={() => setShowCoverPicker(true)}>
+                  {draft.frontmatter.cover ? '更换封面' : '选择封面'}
+                </button>
+                {draft.frontmatter.cover && <button className="danger-text" type="button" onClick={() => updateFrontmatter('cover', undefined)}>清除</button>}
+              </div>
+            </div>
             <div className="switch-stack"><label className="switch-row"><span><strong>草稿</strong></span><input type="checkbox" checked={draft.frontmatter.draft} onChange={(event) => updateFrontmatter('draft', event.target.checked)} /></label><label className="switch-row"><span><strong>首页精选</strong></span><input type="checkbox" checked={draft.frontmatter.featured} onChange={(event) => updateFrontmatter('featured', event.target.checked)} /></label></div>
             {!isNew && <div className="editor-actions"><button className="danger-text" type="button" onClick={() => void deletePost()} disabled={resourceBusy}>移入回收站</button></div>}
           </div>
-        </aside>
+        </details>
 
-        <section className="writing-panel" aria-labelledby="writing-heading">
+        <div className="editor-view-choice" role="group" aria-label="编辑视图">
+          <button type="button" aria-pressed={mobilePane === 'write'} aria-controls="writing-pane" onClick={() => setMobilePane('write')}>写作</button>
+          <button type="button" aria-pressed={mobilePane === 'preview'} aria-controls="preview-pane" onClick={() => setMobilePane('preview')}>预览</button>
+        </div>
+        <section id="writing-pane" className="writing-panel" aria-labelledby="writing-heading">
           <header className="writing-toolbar"><div><span>02 · Manuscript</span><h2 id="writing-heading">正文</h2></div><div className="insert-actions"><button type="button" onClick={() => void openClipPicker()}>＋ 插入 Clip</button><button type="button" onClick={() => void openImagePicker()}>＋ 图片素材</button></div></header>
           <MarkdownEditor value={draft.body} onChange={(body) => setDraft((current) => ({ ...current, body }))} onSave={() => void manualSave()} onReady={setEditor} />
           <footer className="editor-foot"><span>{draft.body.trim() ? draft.body.trim().split(/\s+/).length : 0} 词</span><span>{draft.body.length} 字符</span><span>Markdown</span></footer>
         </section>
 
-        <section className="preview-panel" aria-labelledby="preview-heading">
-          <header className="writing-toolbar"><div><span>03 · Proof</span><h2 id="preview-heading">即时预览</h2></div><span className="preview-note">安全沙箱 · 站点管线</span></header>
-          <iframe title="文章即时预览" sandbox="" srcDoc={preview} />
+        <section id="preview-pane" className="preview-panel" aria-labelledby="preview-heading">
+          <header className="writing-toolbar">
+            <div><span>03 · Proof</span><h2 id="preview-heading">即时预览</h2></div>
+            <span className="preview-note" role="status">
+              {preview.failed ? '预览失败' : !preview.ready ? '正在更新…' : instant ? '随正文更新' : '已保存的版本'}
+            </span>
+          </header>
+          {preview.failed
+            ? <ErrorBlock message="无法生成文章预览，请检查网络或 Markdown 内容。" onRetry={preview.retry} />
+            : <iframe title="文章即时预览" sandbox="" srcDoc={preview.html} />}
         </section>
       </div>
 
@@ -514,27 +511,38 @@ export function PostEditorPage() {
             if (clipInsertBusy) return;
             clipInsertOffsetRef.current = null;
             setShowClipPicker(false);
-            setClipQuery('');
           }}
         >
-          <label className="search-field picker-search-field">
-            <span aria-hidden="true">⌕</span>
-            <span className="sr-only">按文件名搜索 Clip</span>
-            <input type="search" placeholder="按文件名搜索 Clip" value={clipQuery} onChange={(event) => setClipQuery(event.target.value)} />
-          </label>
-          {!filteredClips.length ? <p className="empty-inline">没有匹配的 Clip 文件。</p> : (
-            <div className="resource-index clip-reuse-index">
-              {filteredClips.map((clip) => <button type="button" key={clip.slug} disabled={clipInsertBusy} onClick={() => void insertExistingClip(clip)}><strong>{clip.title}</strong><small><code>{clip.file}</code> · {clip.language}</small></button>)}
-            </div>
-          )}
+          {message && <p className="inline-alert" role="alert">{message}</p>}
+          <ResourcePicker label="按文件名搜索 Clip" load={api.listClips}>
+            {(clips) => clips.length ? (
+              <div className="resource-index clip-reuse-index">
+                {clips.map((clip) => (
+                  <button type="button" key={clip.slug} disabled={clipInsertBusy} onClick={() => void insertExistingClip(clip)}>
+                    <strong>{clip.title}</strong>
+                    <small><code>{clip.file}</code> · {clip.language}</small>
+                  </button>
+                ))}
+              </div>
+            ) : <p className="empty-inline">没有匹配的 Clip 文件。</p>}
+          </ResourcePicker>
         </PickerDialog>
       )}
 
       {showImagePicker && (
-        <PickerDialog title="图片素材" onClose={() => { setShowImagePicker(false); setImageQuery(''); }}>
-          <label className="upload-strip"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={resourceBusy} onChange={(event) => void uploadImage(event.target.files?.[0])} /><span>{resourceBusy ? '正在处理图片…' : '上传 JPEG / PNG / WebP（自动转 WebP）'}</span></label>
-          <label className="search-field picker-search-field"><span aria-hidden="true">⌕</span><span className="sr-only">按文件名搜索图片</span><input type="search" placeholder="按文件名搜索图片" value={imageQuery} onChange={(event) => setImageQuery(event.target.value)} /></label>
-          {!filteredImages.length ? <p className="empty-inline">没有匹配的图片。</p> : filteredImages.map((image) => <button className="picker-item image-picker-item" type="button" key={image.id} aria-label={`插入图片 ${image.originalName || image.name}`} onClick={() => { editor?.insertText(createImageMarkdown({ alt: image.originalName || image.name, path: image.publicUrl })); setShowImagePicker(false); setImageQuery(''); }}><img src={image.url} alt="" /><span><strong>{image.originalName || image.name}</strong><small>{image.width} × {image.height}</small></span></button>)}
+        <PickerDialog title="图片素材" onClose={() => setShowImagePicker(false)} busy={resourceBusy}>
+          <label className="upload-strip">
+            <input className="visually-hidden-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={resourceBusy} onChange={(event) => void uploadImage(event.target.files?.[0])} />
+            <span>{resourceBusy ? '正在处理图片…' : '＋ 上传新图片'}</span>
+            <small>JPEG / PNG / WebP</small>
+          </label>
+          {message && <p className="picker-status" role="status">{message}</p>}
+          {uploadedImage && <ImageChoice image={uploadedImage} onSelect={insertImage} />}
+          <ResourcePicker label="按文件名搜索图片" load={api.listImages}>
+            {(images) => images.length ? images.map((image) => (
+              image.id !== uploadedImage?.id && <ImageChoice key={image.id} image={image} onSelect={insertImage} />
+            )) : !uploadedImage && <p className="empty-inline">没有匹配的图片。</p>}
+          </ResourcePicker>
         </PickerDialog>
       )}
 
@@ -549,7 +557,6 @@ export function PostEditorPage() {
 
       {showCoverPicker && (
         <CoverPickerDialog
-          images={images}
           selected={draft.frontmatter.cover}
           onSelect={(cover) => {
             updateFrontmatter('cover', cover);
@@ -571,6 +578,16 @@ export function PostEditorPage() {
         </PickerDialog>
       )}
     </div>
+  );
+}
+
+function ImageChoice({ image, onSelect }: { image: ImageAsset; onSelect: (asset: ImageAsset) => void }) {
+  const name = image.originalName || image.name;
+  return (
+    <button className="picker-item image-picker-item" type="button" aria-label={`插入图片 ${name}`} onClick={() => onSelect(image)}>
+      <img src={imageThumbnailUrl(image)} alt="" loading="lazy" decoding="async" />
+      <span><strong>{name}</strong><small>{image.width} × {image.height}</small></span>
+    </button>
   );
 }
 

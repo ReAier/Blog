@@ -132,7 +132,7 @@ describe('image upload controls', () => {
 describe('deployment warning policy', () => {
   it('avoids deprecated Zod and Vitest APIs reported by deployment checks', async () => {
     const [contentConfig, authSetup, contentCore] = await Promise.all([
-      read('src/content.config.ts'),
+      read('src/lib/post-schema.ts'),
       read('tests/admin-auth-setup.test.ts'),
       read('tests/admin-content-core.test.ts'),
     ]);

@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { BlogSelect } from '../components/BlogSelect';
 import { useAuth } from '../context/AuthContext';
 import { formatDate } from '../components/ui';
+import '../styles/security.css';
 import type {
   AdminKeyRecord,
   AdminPermission,

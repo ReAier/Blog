@@ -101,6 +101,23 @@ export const clipListQuerySchema = {
   },
 } as const;
 
+export const adminClipListQuerySchema = {
+  ...clipListQuerySchema,
+  properties: {
+    ...clipListQuerySchema.properties,
+    view: { type: 'string', enum: ['summary'] },
+  },
+} as const;
+
+export const imageContentQuerySchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    size: { type: 'string', enum: ['thumbnail'] },
+    v: { type: 'string', pattern: '^[a-f0-9]{12}$' },
+  },
+} as const;
+
 export const imageListQuerySchema = {
   type: 'object',
   additionalProperties: false,

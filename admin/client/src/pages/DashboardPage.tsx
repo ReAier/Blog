@@ -56,7 +56,8 @@ export function DashboardPage() {
                 </Link>
               </article>
             )) : <p className="muted-copy">还没有稿件。从第一篇文章开始。</p>}
-          </div>        </SectionCard>
+          </div>
+        </SectionCard>
         <SectionCard title="发布脉搏" eyebrow="Production" className="publish-pulse">
           <div className={`publish-orbit status-${data.latestPublish?.status ?? 'idle'}`} aria-hidden="true"><span /></div>
           <div className="pulse-copy">

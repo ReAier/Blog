@@ -81,15 +81,16 @@ export async function registerPostRoutes(
       includeDeleted?: string;
     };
     const allPosts = await repository.listPosts({ includeDeleted: true });
+    const active = allPosts.filter((post) => !post.deleted);
+    const drafts = active.filter((post) => post.draft).length;
     const counts = {
-      all: allPosts.filter((post) => !post.deleted).length,
-      published: allPosts.filter((post) => !post.deleted && !post.draft).length,
-      drafts: allPosts.filter((post) => !post.deleted && post.draft).length,
-      deleted: allPosts.filter((post) => post.deleted).length,
+      all: active.length,
+      published: active.length - drafts,
+      drafts,
+      deleted: allPosts.length - active.length,
     };
-    let posts = query.includeDeleted === 'true'
-      ? allPosts
-      : allPosts.filter((post) => !post.deleted);
+    const availableTags = [...new Set(active.flatMap((post) => post.tags))].sort();
+    let posts = query.includeDeleted === 'true' ? allPosts : active;
     const search = query.query?.trim().toLowerCase();
     if (search) {
       posts = posts.filter((post) => post.title.toLowerCase().includes(search));
@@ -98,7 +99,8 @@ export async function registerPostRoutes(
     if (tags.length) posts = posts.filter((post) => post.tags.some((tag) => tags.includes(tag)));
     if (query.status === 'draft') posts = posts.filter((post) => post.draft && !post.deleted);
     if (query.status === 'published') posts = posts.filter((post) => !post.draft && !post.deleted);
-    return { ...paged(posts.map(({ body: _body, ...post }) => post), Number(query.page ?? 1)), counts };
+    const page = paged(posts, Number(query.page ?? 1));
+    return { ...page, items: page.items.map(({ body: _body, ...post }) => post), counts, tags: availableTags };
   });
 
   app.post('/api/posts', { schema: jsonSchema({ body: editorPostBodySchema }) }, async (request, reply) => {

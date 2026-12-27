@@ -4,6 +4,28 @@ import { dirname, join } from 'node:path';
 import type { ContentMutationOptions, RevisionedText } from '../../shared/content-types';
 import { ContentConflictError, ContentNotFoundError } from './errors';
 
+// Bound open files and in-flight buffers per scan while preserving input order.
+export async function mapContentFiles<Input, Output>(
+  files: readonly Input[],
+  read: (file: Input) => Promise<Output>,
+): Promise<Output[]> {
+  const results: Output[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < files.length) {
+      const index = next++;
+      try {
+        results[index] = await read(files[index]);
+      } catch (error) {
+        next = files.length;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, files.length) }, worker));
+  return results;
+}
+
 export function sha256Revision(content: string | Uint8Array): string {
   return createHash('sha256').update(content).digest('hex');
 }

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppearanceControls } from '../components/AppearanceControls';
 import { useAuth } from '../context/AuthContext';
+import { SITE } from '../../../../src/config';
 
 export function LoginPage() {
   const [key, setKey] = useState('');
@@ -10,8 +11,13 @@ export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
 
+  useEffect(() => {
+    document.title = '登录 · Aier Blog 后台';
+  }, []);
+
   const submit = async (event: React.SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!key.trim() || submitting) return;
     setSubmitting(true);
     setError(undefined);
     try {
@@ -28,7 +34,7 @@ export function LoginPage() {
   return (
     <main className="login-page">
       <header className="auth-utility-bar">
-        <a className="auth-site-mark" href="https://blog.reaier.top">Aier<span>.</span>Blog</a>
+        <a className="auth-site-mark" href={SITE.url}>Aier<span>.</span>Blog</a>
         <AppearanceControls />
       </header>
       <section className="login-editorial" aria-label="Aier Blog 内部工作区">
@@ -46,7 +52,7 @@ export function LoginPage() {
         <form onSubmit={submit}>
           <div className="form-heading">
             <span className="eyebrow">Key sign in</span>
-            <h1>进入编辑部</h1>
+            <h2>进入编辑部</h2>
           </div>
           {error && <div className="inline-alert" role="alert">{error}</div>}
           <label className="field">
@@ -62,7 +68,7 @@ export function LoginPage() {
               autoFocus
             />
           </label>
-          <button className="primary-button login-submit" type="submit" disabled={submitting}>
+          <button className="primary-button login-submit" type="submit" disabled={submitting || !key.trim()}>
             {submitting ? '正在核验…' : '打开工作台'}
           </button>
         </form>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api/client';
-import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, formatDate } from '../components/ui';
+import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, SearchIcon, formatDate } from '../components/ui';
 import { useConfirmDialog } from '../context/ConfirmDialogContext';
 import { useApiResource } from '../hooks/useApiResource';
 import type { TrashItem, TrashItemType } from '../types';
@@ -96,7 +96,7 @@ export function TrashPage() {
       {!loading && !error && !!items.length && (
         <section className="toolbar paper-strip" aria-label="回收站筛选">
           <form className="search-field post-title-search" role="search" onSubmit={(event) => event.preventDefault()}>
-            <span aria-hidden="true">⌕</span><label className="sr-only" htmlFor="trash-search">搜索回收站内容</label><input id="trash-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索回收站内容" />
+            <SearchIcon /><label className="sr-only" htmlFor="trash-search">搜索回收站内容</label><input id="trash-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索回收站内容" />
           </form>
           <div className="filter-tabs" aria-label="回收站类型筛选">
             {filters.map((option) => (

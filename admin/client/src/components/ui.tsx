@@ -24,6 +24,15 @@ export function LoadingBlock({ label = '正在整理稿件…' }: { label?: stri
   return <div className="state-card" role="status"><span className="loader" />{label}</div>;
 }
 
+export function SearchIcon() {
+  return (
+    <svg className="search-icon" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="7" />
+      <path d="m16 16 5 5" />
+    </svg>
+  );
+}
+
 export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="state-card state-error" role="alert">
@@ -45,12 +54,14 @@ export function EmptyBlock({ title, detail, action }: { title: string; detail: s
   );
 }
 
+const dateTime = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+
 export function formatDate(value?: string) {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? value : new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-  }).format(date);
+  return Number.isNaN(date.valueOf()) ? value : dateTime.format(date);
 }
 
 export function formatBytes(bytes?: number) {

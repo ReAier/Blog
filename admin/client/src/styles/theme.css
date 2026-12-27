@@ -1,22 +1,13 @@
 :root {
   --accent: #c74776;
   --accent-rgb: 199, 71, 118;
-  --page-background: url('/site-background.webp');
-  --serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', Georgia, serif;
-  --sans: 'Avenir Next', Avenir, 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
-  --mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+  --page-background: none;
   color: var(--text);
   background: var(--bg);
   font-family: var(--serif);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
-
-:root[data-accent='coral'] { --accent: #f05a3c; --accent-rgb: 240, 90, 60; }
-:root[data-accent='teal'] { --accent: #16a085; --accent-rgb: 22, 160, 133; }
-:root[data-accent='indigo'] { --accent: #4f6bed; --accent-rgb: 79, 107, 237; }
-:root[data-accent='amber'] { --accent: #d89016; --accent-rgb: 216, 144, 22; }
-:root[data-accent='rose'] { --accent: #c74776; --accent-rgb: 199, 71, 118; }
 
 :root[data-background='default'] { --page-background: url('/site-background.webp'); }
 :root[data-background='background-2'] { --page-background: url('/site-background-2.webp'); }
@@ -55,7 +46,7 @@
   --terminal-muted: #aaa59d;
   --terminal-header: #2c2b27;
   --terminal-border: #403e37;
-  --text: #171816;
+  --text: var(--ink-color);
   --muted: #62665f;
   --placeholder: #7b8078;
   --line: rgba(23, 24, 22, .14);
@@ -100,6 +91,15 @@
   --green: #47705c;
   --gold: #946b28;
   --red: #a53f35;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --admin-canvas: #090c0e;
+    --backdrop-overlay: none;
+    --ambient-overlay: none;
+  }
 }
 
 :root[data-theme='dark'] {
