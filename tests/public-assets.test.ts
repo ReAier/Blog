@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { home, posts } from '../src/copy';
+import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 
 const output = (file: string) => readFile(new URL(`../dist/${file}`, import.meta.url), 'utf8');
 
@@ -17,13 +19,23 @@ describe('public page asset boundaries', () => {
 
   it('preserves the original homepage and keeps local search on the writing index', async () => {
     const html = await output('index.html');
-    expect(html).toContain('Personal log / Since 2026');
-    expect(html).toContain('00 / INTRO');
+    const text = (node: DefaultTreeAdapterTypes.ChildNode): string =>
+      'value' in node ? node.value : 'childNodes' in node ? node.childNodes.map(text).join('') : '';
+    const content = parse(html).childNodes.map(text).join('');
+    expect(content).toContain(home.eyebrow);
+    expect(content).toContain(home.introLabel);
+    expect(content).toContain(home.line1 + home.line2 + home.accent + home.ending);
     expect(html).toContain('href="/posts/"');
     expect(html).toContain('href="/archive/"');
     expect(html).toContain('href="/rss.xml"');
     const index = await output('posts/index.html');
-    expect(index).toContain('data-post-search');
-    expect(index).toContain('搜索文章标题、摘要或标签');
+    const indexText = parse(index).childNodes.map(text).join('');
+    if (index.includes('class="post-list-item"')) {
+      expect(index).toContain('data-post-search');
+      expect(indexText).toContain(posts.searchLabel);
+    } else {
+      expect(indexText).toContain(posts.empty);
+      expect(index).not.toContain('data-post-search');
+    }
   });
 });

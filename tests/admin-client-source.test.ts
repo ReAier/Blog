@@ -52,9 +52,8 @@ describe('admin client source contract', () => {
   it('uses a shared editorial shell with keyboard-accessible navigation', async () => {
     const shell = await source('src/components/AppShell.tsx');
 
-    for (const label of ['工作台', '文章', '剪切板', '图片库', '备份', '发布与日志']) {
-      expect(shell).toContain(label);
-    }
+    expect(shell).toContain('ADMIN_COPY.navigation');
+    expect(shell).toContain('ADMIN_COPY.settings');
     expect(shell).toContain('跳到主要内容');
     expect(shell).toContain('aria-label="主导航"');
     expect(shell).toContain('aria-expanded');
@@ -65,7 +64,10 @@ describe('admin client source contract', () => {
 
     expect(login).toContain('后台 Key');
     expect(login).toContain('placeholder="er-…"');
-    expect(login).toContain('继续写<span>。</span>');
+    expect(login).toContain('{loginCopy.headline}<span>{loginCopy.accent}</span>');
+    expect(login).toContain('data-watermark={loginCopy.watermark}');
+    expect(await source('src/styles.css')).toContain('content: attr(data-watermark)');
+    expect(login).toContain('ADMIN_COPY.login');
     expect(login).not.toContain('使用编辑部 Key');
     expect(login).not.toContain('后台 Key 以 er- 开头');
     expect(login).not.toContain('不会保存到浏览器存储');
@@ -320,7 +322,7 @@ describe('admin client source contract', () => {
     expect(page).not.toContain('Access control');
     expect(page).not.toContain("viewer: 'Viewer'");
     expect(page).not.toContain('window.prompt');
-    expect(shell).toContain('密钥与安全');
+    expect(shell).toContain('ADMIN_COPY.settings.security');
     expect(page).toContain('posts:write');
     expect(authApi).toContain("'/auth/ai-keys'");
   });

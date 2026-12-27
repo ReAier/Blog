@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { DashboardPage } from '../admin/client/src/pages/DashboardPage';
+import { ADMIN_COPY } from '../admin/client/src/copy';
 
 const { dashboard } = vi.hoisted(() => ({
   dashboard: vi.fn(),
@@ -33,10 +34,13 @@ describe('dashboard statistic navigation', () => {
     render(<MemoryRouter><DashboardPage /></MemoryRouter>);
 
     await waitFor(() => expect(dashboard).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('link', { name: /全部文章/ })).toHaveAttribute('href', '/posts');
-    expect(screen.getByRole('link', { name: /剪切板/ })).toHaveAttribute('href', '/clips');
-    expect(screen.getByRole('link', { name: /图片资产/ })).toHaveAttribute('href', '/images');
-    expect(screen.getByRole('link', { name: /最近发布/ })).toHaveAttribute('href', '/publish');
+    const { stats } = ADMIN_COPY.dashboard;
+    for (const [route, label] of Object.entries(stats)) {
+      expect(screen.getByRole('heading', { name: label }).closest('a')).toHaveAttribute('href', '/' + route);
+    }
+    expect(screen.getByText(ADMIN_COPY.dashboard.noPosts)).toBeVisible();
+    expect(screen.getByRole('link', { name: ADMIN_COPY.dashboard.newPost })).toHaveAttribute('href', '/posts/new');
+    expect(screen.getByRole('link', { name: ADMIN_COPY.dashboard.openPublish })).toHaveAttribute('href', '/publish');
   });
 
   it('shows resource-specific formatted sizes for clips and images', async () => {

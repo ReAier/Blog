@@ -3,7 +3,7 @@ import type { PublicPost } from '../lib/runtime-content';
 import PostCard from '../components/PostCard.astro';
 import PostListItem from '../components/PostListItem.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { SITE } from '../config';
+import { home, posts as writing } from '../copy';
 import { sortPostsNewestFirst } from '../lib/content';
 import { sortPostsRecentlyUpdated } from '../lib/recent-updates';
 interface Props { posts: PublicPost[]; }
@@ -15,30 +15,30 @@ const latest = sortPostsRecentlyUpdated(posts).slice(0, 4);
   <section class="hero" data-hero>
     <div class="container hero-grid">
       <div>
-        <p class="eyebrow">Personal log / Since 2026</p>
-        <h1 class="display-title" data-hero-title>记录思考，<br />持续<em>构建</em>。</h1>
+        <p class="eyebrow">{home.eyebrow}</p>
+        <h1 class="display-title" data-hero-title>{home.line1}<br />{home.line2}<em>{home.accent}</em>{home.ending}</h1>
       </div>
       <aside class="hero-aside">
-        <span class="hero-index">00 / INTRO</span>
-        <p class="lead">{SITE.tagline}。在清晰与克制之间，保存真实的实践和想法。</p>
+        <span class="hero-index">{home.introLabel}</span>
+        <p class="lead">{home.intro}</p>
       </aside>
     </div>
   </section>
   {featured.length > 0 && <section class="section">
     <div class="container">
-      <div class="section-head"><div><p class="eyebrow">Selected notes</p><h2 class="section-title">精选文章</h2></div><a class="text-link" href="/posts/">浏览全部 →</a></div>
+      <div class="section-head"><div><p class="eyebrow">{home.featuredLabel}</p><h2 class="section-title">{home.featuredTitle}</h2></div><a class="text-link" href="/posts/">{home.browseAll}</a></div>
       <div class="post-grid">{featured.map((post) => <PostCard post={post} headingLevel={3} tagLimit={1} />)}</div>
     </div>
   </section>}
   <section class="section home-latest">
     <div class="container">
       <div class="section-head">
-        <div><p class="eyebrow">Latest writing</p><h2 class="section-title">最近更新</h2></div>
-        <a class="text-link" href="/posts/">浏览全部 →</a>
+        <div><p class="eyebrow">{home.latestLabel}</p><h2 class="section-title">{home.latestTitle}</h2></div>
+        <a class="text-link" href="/posts/">{home.browseAll}</a>
       </div>
       {latest.length > 0 ? <ol class="post-list post-list--compact">
         {latest.map((post) => <PostListItem post={post} />)}
-      </ol> : <p class="lead">暂时没有公开文章。</p>}
+      </ol> : <p class="lead">{writing.empty}</p>}
     </div>
   </section>
 </BaseLayout>

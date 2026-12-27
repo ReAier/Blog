@@ -44,7 +44,8 @@ async function fixture() {
     config: createAdminConfig({
       contentRoot,
       dataRoot: root,
-      publicOrigin: 'https://admin.blog.reaier.top',
+      publicOrigin: 'https://edit.example.org',
+      siteOrigin: 'https://notes.example.org',
       secureCookies: false,
     }),
     database,
@@ -288,7 +289,7 @@ describe('AI REST API v1 images', () => {
     expect(uploaded.json()).toMatchObject({
       originalName: expect.stringContaining('pixel'),
       markdownPath: expect.stringMatching(/^\.\.\/images\//),
-      publicUrl: expect.stringMatching(/^https:\/\/blog\.reaier\.top\/media\//),
+      publicUrl: expect.stringMatching(/^https:\/\/notes\.example\.org\/media\//),
       width: 1,
       height: 1,
     });

@@ -1,4 +1,5 @@
 ---
+import { posts } from '../copy';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { formatClipBytes, type ClipRecord } from '../lib/clips';
 import { highlightClipCode } from '../lib/clip-highlight';
@@ -20,7 +21,7 @@ const updatedAt = clip.updatedAt
   <article class="clip-detail container" data-clip-detail>
     <header class="clip-detail__header glass">
       <div>
-        <p class="eyebrow">Cloud clipboard</p>
+        <p class="eyebrow">{posts.clipLabel}</p>
         <h1>{clip.title}</h1>
         {clip.description && <p class="clip-detail__description">{clip.description}</p>}
       </div>

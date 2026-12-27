@@ -17,8 +17,8 @@ describe('admin blog-visual shell contract', () => {
     expect(shell).not.toContain('className="sidebar"');
     expect(shell).not.toContain('<aside className="sidebar"');
     expect(shell).toContain('aria-label="设置"');
-    for (const label of ['工作台', '文章', '剪切板', '图片库', '发布与日志']) {
-      expect(shell).toContain(label);
+    for (const key of ['dashboard', 'posts', 'clips', 'images', 'publish']) {
+      expect(shell).toContain(`label: labels.${key}`);
     }
   });
 
@@ -37,6 +37,14 @@ describe('admin blog-visual shell contract', () => {
 });
 
 describe('admin readability contract', () => {
+  it('wraps long custom titles in the login screen and workspace', async () => {
+    const css = await read('styles/workspace.css');
+    for (const selector of ['.login-lead', '.page-header']) {
+      expect(css.split('}').some((rule) =>
+        rule.split('{')[0]?.includes(selector) && rule.includes('overflow-wrap: anywhere'))).toBe(true);
+    }
+  });
+
   it('defines distinct light and dark semantic surface tokens', async () => {
     const [entryCss, themeCss] = await Promise.all([read('styles.css'), read('styles/theme.css')]);
     const css = `${entryCss}

@@ -1,12 +1,15 @@
+---
+import { posts } from '../copy';
+---
 <search class="post-search glass" data-post-search>
   <label for="post-search">
     <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
-    <span class="sr-only">搜索文章标题、摘要或标签</span>
+    <span class="sr-only">{posts.searchLabel}</span>
   </label>
-  <input id="post-search" type="search" placeholder="搜索标题、摘要或标签" autocomplete="off" />
+  <input id="post-search" type="search" placeholder={posts.searchPlaceholder} autocomplete="off" />
   <output for="post-search" aria-live="polite"></output>
 </search>
-<p class="empty-state" data-no-results hidden>没有匹配的文章，换个关键词试试。</p>
+<p class="empty-state" data-no-results hidden>{posts.noResults}</p>
 
 <script>
   import { initializePostSearch } from '../scripts/post-search';

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { SITE } from '../src/config';
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -29,23 +30,32 @@ describe('visual shell contract', () => {
     expect(layout).toContain('<SiteFooter');
   });
 
-  it('provides the approved ICP registration link in the global footer', async () => {
-    const footer = await read('src/components/SiteFooter.astro');
-    expect(footer).toContain('赣ICP备2026016483号');
-    expect(footer).toContain('href=\"https://beian.miit.gov.cn/\"');
-    expect(footer).toContain('target=\"_blank\"');
-    expect(footer).toContain('rel=\"noopener noreferrer\"');
+  it('renders only the registrations and email configured for this site', async () => {
+    const html = await read('dist/index.html');
+    const footer = html.slice(html.indexOf('<footer class="site-footer"'), html.indexOf('</footer>') + 9);
+    for (const record of SITE.registrations) {
+      expect(footer).toContain(record.label);
+      expect(footer).toContain(`href="${record.href}"`);
+      expect(footer).toContain('target="_blank"');
+      expect(footer).toContain('rel="noopener noreferrer"');
+    }
+    expect(footer.includes('class="footer-records"')).toBe(SITE.registrations.length > 0);
+    expect(footer.includes('class="footer-email"')).toBe(Boolean(SITE.email));
+    if (SITE.email) expect(footer).toContain(`href="mailto:${SITE.email}"`);
   });
 
-  it('provides public-security registration and contact email in the global footer', async () => {
-    const footer = await read('src/components/SiteFooter.astro');
-    expect(footer).toContain('赣公网安备36012402000305号');
-    expect(footer).toContain('recordcode=36012402000305');
-    expect(footer).toContain('href=\"mailto:re.aier@outlook.com\"');
-    expect(footer).toContain('class=\"footer-records\"');
-    expect(footer).toContain('class=\"footer-email\"');
-    expect(footer.indexOf('class=\"footer-email\"')).toBeGreaterThan(footer.indexOf('class=\"footer-records\"'));
-    expect(footer).toContain('re.aier@outlook.com');
+  it.each(['Home', 'PostIndex', 'TagIndex', 'Tag', 'Archive', 'About', 'NotFound'])(
+    'uses configurable text in the shared %s view', async (view) => {
+      const source = await read(`src/views/${view}.astro`);
+      expect(source).toContain("from '../copy'");
+      expect(source).not.toMatch(/set:html|Aier's blogs|>关于本站<|>精选文章</);
+    },
+  );
+
+  it('keeps the two-line home heading and accent in the template', async () => {
+    const home = await read('src/views/Home.astro');
+    expect(home).toContain('{home.line1}<br />{home.line2}<em>{home.accent}</em>{home.ending}');
+    expect(await read('src/styles/global.css')).toMatch(/\.display-title[^{}]*\{[^}]*overflow-wrap:\s*anywhere/);
   });
 
   it('provides accessible image backgrounds and 44px color controls with compact swatches', async () => {

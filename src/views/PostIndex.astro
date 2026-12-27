@@ -1,4 +1,5 @@
 ---
+import { posts as writing } from '../copy';
 import type { PublicPost } from '../lib/runtime-content';
 import PostListItem from '../components/PostListItem.astro';
 import PostSearch from '../components/PostSearch.astro';
@@ -7,14 +8,14 @@ import { sortPostsNewestFirst } from '../lib/content';
 interface Props { posts: PublicPost[]; }
 const posts = sortPostsNewestFirst(Astro.props.posts);
 ---
-<BaseLayout title="文章" description="Aier 的全部文章。">
+<BaseLayout title={writing.title} description={writing.description}>
   <header class="page-head container">
-    <p class="eyebrow">All writing</p>
-    <h1 class="page-title">文章</h1>
-    <p class="lead">按时间排列的技术笔记、实践记录与个人思考。</p>
+    <p class="eyebrow">{writing.eyebrow}</p>
+    <h1 class="page-title">{writing.title}</h1>
+    <p class="lead">{writing.lead}</p>
   </header>
   <section class="section container">
-    {posts.length ? <PostSearch /> : <p class="empty-state">暂时没有公开文章。</p>}
+    {posts.length ? <PostSearch /> : <p class="empty-state">{writing.empty}</p>}
     <ol class="post-list">
       {posts.map((post) => <PostListItem post={post} />)}
     </ol>

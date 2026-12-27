@@ -3,19 +3,22 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { AppearanceControls } from './AppearanceControls';
 import { LoadingBlock } from './ui';
+import { SITE } from '../../../../src/config';
+import { ADMIN_COPY } from '../copy';
 
+const labels = ADMIN_COPY.navigation;
 const navigation = [
-  { to: '/', label: '工作台', shortLabel: '首页', end: true, permission: 'dashboard:read' },
-  { to: '/posts', label: '文章', permission: 'posts:read' },
-  { to: '/clips', label: '剪切板', permission: 'clips:read' },
-  { to: '/images', label: '图片库', permission: 'images:read' },
-  { to: '/publish', label: '发布与日志', shortLabel: '发布', permission: 'publish:read' },
+  { to: '/', label: labels.dashboard, shortLabel: labels.dashboardShort, end: true, permission: 'dashboard:read' },
+  { to: '/posts', label: labels.posts, permission: 'posts:read' },
+  { to: '/clips', label: labels.clips, permission: 'clips:read' },
+  { to: '/images', label: labels.images, permission: 'images:read' },
+  { to: '/publish', label: labels.publish, shortLabel: labels.publishShort, permission: 'publish:read' },
 ];
 
 const settingsTitles: Record<string, string> = {
-  '/trash': '回收站',
-  '/backups': '备份',
-  '/security': '密钥与安全',
+  '/trash': ADMIN_COPY.settings.trash,
+  '/backups': ADMIN_COPY.settings.backups,
+  '/security': ADMIN_COPY.settings.security,
 };
 
 function NavItem({
@@ -54,12 +57,12 @@ export function AppShell() {
   const navigate = useNavigate();
   const currentSection = settingsTitles[location.pathname] ?? navigation.find(
     (item) => item.to !== '/' && location.pathname.startsWith(item.to),
-  )?.label ?? '工作台';
+  )?.label ?? labels.dashboard;
 
   useEffect(() => {
-    const title = location.pathname.startsWith('/posts/') ? '文章编辑'
-      : location.pathname.startsWith('/clips/') ? '剪切板编辑' : currentSection;
-    document.title = title + ' · Aier Blog 后台';
+    const title = location.pathname.startsWith('/posts/') ? labels.postEditor
+      : location.pathname.startsWith('/clips/') ? labels.clipEditor : currentSection;
+    document.title = `${title} · ${ADMIN_COPY.windowTitle}`;
   }, [currentSection, location.pathname]);
 
   useEffect(() => {
@@ -115,8 +118,8 @@ export function AppShell() {
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       <header className="admin-header site-header">
         <div className="admin-header-inner nav-shell glass">
-          <NavLink className="admin-wordmark site-mark" to="/" aria-label="Aier Blog 后台首页">
-            AIER<span>.</span>
+          <NavLink className="admin-wordmark site-mark" to="/" aria-label={`${ADMIN_COPY.windowTitle}首页`}>
+            {SITE.mark.slice(0, -1)}<span>{SITE.mark.slice(-1)}</span>
           </NavLink>
           <button
             ref={menuButton}
@@ -152,9 +155,9 @@ export function AppShell() {
               </button>
               {settingsOpen && (
                 <nav id="admin-settings-menu" className="settings-menu" aria-label="设置菜单">
-                  {hasPermission('trash:read') && <NavLink to="/trash" className={({ isActive }) => 'settings-menu-item' + (isActive ? ' is-active' : '')}>回收站</NavLink>}
-                  {hasPermission('backups:read') && <NavLink to="/backups" className={({ isActive }) => 'settings-menu-item' + (isActive ? ' is-active' : '')}>备份</NavLink>}
-                  {(hasPermission('ai-keys:read') || hasPermission('admin-keys:read')) && <NavLink to="/security" className={({ isActive }) => 'settings-menu-item' + (isActive ? ' is-active' : '')}>密钥与安全</NavLink>}
+                  {hasPermission('trash:read') && <NavLink to="/trash" className={({ isActive }) => 'settings-menu-item' + (isActive ? ' is-active' : '')}>{ADMIN_COPY.settings.trash}</NavLink>}
+                  {hasPermission('backups:read') && <NavLink to="/backups" className={({ isActive }) => 'settings-menu-item' + (isActive ? ' is-active' : '')}>{ADMIN_COPY.settings.backups}</NavLink>}
+                  {(hasPermission('ai-keys:read') || hasPermission('admin-keys:read')) && <NavLink to="/security" className={({ isActive }) => 'settings-menu-item' + (isActive ? ' is-active' : '')}>{ADMIN_COPY.settings.security}</NavLink>}
                   <div className="settings-menu-divider" aria-hidden="true" />
                   <button className="settings-menu-item settings-menu-logout" type="button" onClick={handleLogout}>退出登录</button>
                 </nav>

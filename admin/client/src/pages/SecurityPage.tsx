@@ -1,3 +1,4 @@
+import { ADMIN_COPY } from '../copy';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import { BlogSelect } from '../components/BlogSelect';
@@ -276,9 +277,9 @@ export function SecurityPage() {
     <div className="page-stack security-page">
       <header className="security-intro">
         <div>
-          <p className="eyebrow">访问控制</p>
-          <h1>密钥管理</h1>
-          <p>分别管理后台登录和自动化访问。</p>
+          <p className="eyebrow">{ADMIN_COPY.pages.security.eyebrow}</p>
+          <h1>{ADMIN_COPY.pages.security.title}</h1>
+          <p>{ADMIN_COPY.pages.security.description}</p>
         </div>
         <div className="security-summary" aria-label="密钥数量">
           {canUseAdmin && <span><strong>{adminKeys.length}</strong> 后台密钥</span>}

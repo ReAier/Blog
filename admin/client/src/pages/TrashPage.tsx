@@ -1,3 +1,4 @@
+import { ADMIN_COPY } from '../copy';
 import { useState } from 'react';
 import { api } from '../api/client';
 import { EmptyBlock, ErrorBlock, LoadingBlock, PageHeader, SearchIcon, formatDate } from '../components/ui';
@@ -88,9 +89,7 @@ export function TrashPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="Recovery"
-        title="回收站"
-        description="统一查看并恢复已删除的文章、剪切内容和图片。"
+        {...ADMIN_COPY.pages.trash}
       />
       {message && <div className="inline-notice" role="status">{message}<button type="button" aria-label="关闭提示" onClick={() => setMessage(undefined)}>×</button></div>}
       {!loading && !error && !!items.length && (

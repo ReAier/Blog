@@ -1,3 +1,4 @@
+import { ADMIN_COPY } from '../copy';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Dialog } from '../components/Dialog';
 import { api } from '../api/client';
@@ -106,9 +107,7 @@ export function ImagesPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="Visual archive"
-        title="图片库"
-        description="支持 JPEG、PNG 和 WebP。上传后会自动校正方向并压缩为 WebP。"
+        {...ADMIN_COPY.pages.images}
         actions={(
           <button
             className="primary-button"

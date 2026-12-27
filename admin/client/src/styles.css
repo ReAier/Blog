@@ -261,7 +261,7 @@ kbd { padding: 1px 4px; color: inherit; background: rgba(255,255,255,.12); borde
 
 .login-page { min-height: 100vh; display: grid; grid-template-columns: minmax(0,1.35fr) minmax(380px,.65fr); background: var(--ink); }
 .login-editorial { position: relative; min-height: 100vh; padding: clamp(30px,6vw,85px); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; color: var(--paper-bright); background-image: linear-gradient(110deg, rgba(39,38,34,.98), rgba(39,38,34,.84)), repeating-linear-gradient(90deg, transparent 0, transparent 119px, rgba(255,255,255,.035) 120px); }
-.login-editorial::after { content: 'A'; position: absolute; right: -4vw; bottom: -18vw; color: rgba(255,255,255,.025); font-size: min(70vw,800px); line-height: 1; pointer-events: none; }
+.login-editorial::after { content: attr(data-watermark); position: absolute; right: -4vw; bottom: -18vw; color: rgba(255,255,255,.025); font-size: min(70vw,800px); line-height: 1; pointer-events: none; }
 .login-rule { position: relative; z-index: 1; padding-bottom: 12px; display: flex; justify-content: space-between; color: #a9a296; border-bottom: 1px solid #615d54; font-family: 'Trebuchet MS', 'Microsoft YaHei UI', sans-serif; font-size: .58rem; letter-spacing: .14em; }
 .login-lead { position: relative; z-index: 1; max-width: 780px; margin-bottom: clamp(52px, 8vh, 112px); }
 .login-lead .edition-seal { margin-bottom: 25px; }

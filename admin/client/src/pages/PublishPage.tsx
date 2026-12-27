@@ -1,3 +1,4 @@
+import { ADMIN_COPY } from '../copy';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import { useConfirmDialog } from '../context/ConfirmDialogContext';
@@ -104,9 +105,7 @@ export function PublishPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="Production room"
-        title="发布与日志"
-        description="仅发布文章、图片、代码剪切板及重定向变更。前后台系统更新统一使用 npm run upgrade。"
+        {...ADMIN_COPY.pages.publish}
         actions={(
           <button
             className="primary-button"

@@ -1,3 +1,4 @@
+import { ADMIN_COPY } from '../copy';
 import { useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
@@ -114,9 +115,7 @@ export function PostsPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="Story desk"
-        title="文章"
-        description="维护 frontmatter、正文、预览与每一次修订。"
+        {...ADMIN_COPY.pages.posts}
         actions={(
           <>
             <input ref={importInput} hidden type="file" accept="text/markdown,.md" onChange={importPost} />

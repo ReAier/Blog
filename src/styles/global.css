@@ -348,6 +348,7 @@ button { color: inherit; }
 .prose > p > a:has(> img) { display: block; border-radius: 18px; }
 .article-aside { position: sticky; top: 112px; min-width: 0; }
 .article-aside:empty { display: none; }
+.display-title, .section-title, .eyebrow, .hero-index, .lead, .site-footer, .about-card,
 .article-title, .page-title, .post-card h2, .post-card h3, .post-list-item__content, .post-list-item__tags, .toc a { overflow-wrap: anywhere; }
 .hero-aside :is(.lead, .hero-index), .page-head .lead, .article-description, .article-header .post-meta,
 .section-head .text-link, .site-footer, .archive-item time, .archive-item span { color: var(--photo-caption); }

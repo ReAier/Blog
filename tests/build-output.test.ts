@@ -1,5 +1,6 @@
 ﻿import { access, readFile, readdir } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { SITE } from '../src/config';
 
 const dist = (path: string) => new URL(`../dist/${path}`, import.meta.url);
 
@@ -39,7 +40,8 @@ describe('production build output', () => {
   it('adds canonical metadata to the home page', async () => {
     const html = await readFile(dist('index.html'), 'utf8');
     expect(html).toContain('rel="canonical"');
-    expect(html).toContain('https://blog.reaier.top/');
+    expect(html).toContain(`href="${SITE.url}/"`);
+    expect(await readFile(dist('robots.txt'), 'utf8')).toContain(`Sitemap: ${SITE.url}/sitemap-index.xml`);
   });
 
   it('includes the persistent motion shell on public static pages', async () => {

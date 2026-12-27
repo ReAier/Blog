@@ -29,7 +29,8 @@ async function fixture() {
       contentRoot,
       dataRoot: root,
       projectRoot: process.cwd(),
-      publicOrigin: 'https://admin.blog.reaier.top',
+      publicOrigin: 'https://edit.example.org',
+      siteOrigin: 'https://notes.example.org',
       secureCookies: false,
     }),
     database,
@@ -40,7 +41,7 @@ async function fixture() {
 }
 
 const writeHeaders = {
-  origin: 'https://admin.blog.reaier.top',
+  origin: 'https://edit.example.org',
   'x-csrf-token': 'csrf',
 };
 
@@ -118,7 +119,7 @@ describe('admin API client contract', () => {
       const assets = ['uploaded file.webp', 'foreign.webp'];
       for (const file of assets) await writeFile(join(contentRoot, 'images', file), 'metadata only');
       const input = postInput('linked');
-      input.body = '![Own](https://blog.reaier.top/media/uploaded%20file.webp?v=1)\n![External](https://example.org/media/foreign.webp)';
+      input.body = '![Own](https://notes.example.org/media/uploaded%20file.webp?v=1)\n![External](https://example.org/media/foreign.webp)';
       const post = await app.inject({ method: 'POST', url: '/api/posts', headers: writeHeaders, payload: input });
       expect(post.statusCode, post.body).toBe(201);
       const overview = await app.inject({ method: 'GET', url: '/api/dashboard' });
@@ -194,13 +195,13 @@ describe('admin API client contract', () => {
       url: '/api/previews/instant',
       headers: writeHeaders,
       payload: {
-        markdown: '![preview](https://blog.reaier.top/media/unpublished.webp)',
+        markdown: '![preview](https://notes.example.org/media/unpublished.webp)',
       },
     });
 
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().html).toContain('src=\"/media/unpublished.webp\"');
-    expect(response.json().html).not.toContain('src=\"https://blog.reaier.top/media/unpublished.webp\"');
+    expect(response.json().html).not.toContain('src=\"https://notes.example.org/media/unpublished.webp\"');
     await app.close();
     database.close();
   });
@@ -651,7 +652,7 @@ describe('admin API client contract', () => {
         contentRoot,
         dataRoot: root,
         projectRoot: process.cwd(),
-        publicOrigin: 'https://admin.blog.reaier.top',
+        publicOrigin: 'https://edit.example.org',
         secureCookies: false,
       }),
       database,

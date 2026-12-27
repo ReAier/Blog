@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { AppShell } from '../admin/client/src/components/AppShell';
+import { ADMIN_COPY } from '../admin/client/src/copy';
 
 const { logout } = vi.hoisted(() => ({ logout: vi.fn().mockResolvedValue(undefined) }));
 
@@ -28,12 +29,13 @@ beforeAll(() => {
   });
 });
 
+const { navigation, settings: settingsLabels } = ADMIN_COPY;
 const destinations = [
-  ['工作台', '/', '工作台页面'],
-  ['文章', '/posts', '文章页面'],
-  ['剪切板', '/clips', 'Clips 页面'],
-  ['图片库', '/images', '图片库页面'],
-  ['发布与日志', '/publish', '发布页面'],
+  [navigation.dashboard, '/', '工作台页面'],
+  [navigation.posts, '/posts', '文章页面'],
+  [navigation.clips, '/clips', 'Clips 页面'],
+  [navigation.images, '/images', '图片库页面'],
+  [navigation.publish, '/publish', '发布页面'],
 ] as const;
 
 function testRouter() {
@@ -78,17 +80,17 @@ describe('admin settings menu', () => {
     render(<RouterProvider router={router} />);
 
     const primaryNavigation = screen.getByRole('navigation', { name: '主导航' });
-    expect(within(primaryNavigation).queryByRole('link', { name: '备份' })).not.toBeInTheDocument();
-    expect(within(primaryNavigation).queryByRole('link', { name: '密钥与安全' })).not.toBeInTheDocument();
+    expect(within(primaryNavigation).queryByRole('link', { name: settingsLabels.backups })).not.toBeInTheDocument();
+    expect(within(primaryNavigation).queryByRole('link', { name: settingsLabels.security })).not.toBeInTheDocument();
     expect(screen.queryByText('责任编辑')).not.toBeInTheDocument();
     expect(screen.queryByText('owner')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '退出' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     const settings = screen.getByRole('navigation', { name: '设置菜单' });
-    expect(within(settings).getByRole('link', { name: '回收站' })).toHaveAttribute('href', '/trash');
-    expect(within(settings).getByRole('link', { name: '备份' })).toHaveAttribute('href', '/backups');
-    expect(within(settings).getByRole('link', { name: '密钥与安全' })).toHaveAttribute('href', '/security');
+    expect(within(settings).getByRole('link', { name: settingsLabels.trash })).toHaveAttribute('href', '/trash');
+    expect(within(settings).getByRole('link', { name: settingsLabels.backups })).toHaveAttribute('href', '/backups');
+    expect(within(settings).getByRole('link', { name: settingsLabels.security })).toHaveAttribute('href', '/security');
     expect(within(settings).getByRole('button', { name: '退出登录' })).toBeInTheDocument();
   });
 

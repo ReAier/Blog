@@ -35,10 +35,10 @@ describe('admin app shell behavior', () => {
 });
 
 describe('admin navigation copy', () => {
-  it('labels the clip destination as 剪切板', async () => {
+  it('uses the configured label for the clip destination', async () => {
     const shell = await read('src/components/AppShell.tsx');
 
-    expect(shell).toContain("{ to: '/clips', label: '剪切板', permission: 'clips:read' }");
+    expect(shell).toContain("{ to: '/clips', label: labels.clips, permission: 'clips:read' }");
     expect(shell).not.toContain("label: 'Clips'");
   });
 });

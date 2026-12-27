@@ -1,4 +1,5 @@
 ---
+import { tags as copy } from '../copy';
 import type { PublicPost } from '../lib/runtime-content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PostListItem from '../components/PostListItem.astro';
@@ -8,11 +9,11 @@ interface Props { posts: PublicPost[]; tag: string; }
 const { tag } = Astro.props;
 const posts = sortPostsNewestFirst(Astro.props.posts.filter((post) => post.data.tags.some((item) => item.toLocaleLowerCase('zh-CN') === tag.toLocaleLowerCase('zh-CN'))));
 ---
-<BaseLayout title={`标签：${tag}`} description={`Aier's blogs 中标记为 ${tag} 的文章。`}>
+<BaseLayout title={`${copy.title}：${tag}`} description={copy.topicDescription(tag)}>
   <header class="page-head container">
-    <p class="eyebrow">Topic</p>
+    <p class="eyebrow">{copy.topicLabel}</p>
     <h1 class="page-title">#{tag}</h1>
-    <p class="lead">共 {posts.length} 篇文章。</p>
+    <p class="lead">{copy.count(posts.length)}</p>
   </header>
   <section class="section container">
     {posts.length > 0 && <PostSearch />}

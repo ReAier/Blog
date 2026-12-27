@@ -22,7 +22,7 @@ describe('tag article list contract', () => {
     expect(route).toContain('collectTags(posts).map((tag) =>');
     expect(route).toContain('!post.data.draft');
     expect(page).toContain('<h1 class="page-title">#{tag}</h1>');
-    expect(page).toContain('共 {posts.length} 篇文章。');
+    expect(page).toContain('{copy.count(posts.length)}');
     expect(page).toContain('const posts = sortPostsNewestFirst(');
     expect(page).toContain('post.data.tags.some(');
     expect(page).toContain("item.toLocaleLowerCase('zh-CN') === tag.toLocaleLowerCase('zh-CN')");

@@ -1,3 +1,4 @@
+import { ADMIN_COPY } from '../copy';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { api } from '../api/client';
 import { useConfirmDialog } from '../context/ConfirmDialogContext';
@@ -89,9 +90,7 @@ export function BackupsPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="Archive room"
-        title="备份"
-        description="导出或验证包含文章、Clips、图片和重定向清单的全量 ZIP。"
+        {...ADMIN_COPY.pages.backups}
         actions={(
           <>
             <input

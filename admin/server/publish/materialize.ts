@@ -35,7 +35,10 @@ async function withRenderer<T>(artifact: Artifact, contentRoot: string, allowed:
     ],
     cwd: artifact.root,
     // Do not transmit application secrets, NODE_OPTIONS or rendering flags from the admin process.
-    env: { TZ: process.env.TZ, SystemRoot: process.env.SystemRoot, BLOG_RENDER_CONTENT_ROOT: contentRoot, BLOG_RENDER_TOKEN: token },
+    env: {
+      TZ: process.env.TZ, SystemRoot: process.env.SystemRoot, BLOG_SITE_ORIGIN: SITE.url,
+      BLOG_RENDER_CONTENT_ROOT: contentRoot, BLOG_RENDER_TOKEN: token,
+    },
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
   const closed = once(child, 'close').catch(() => undefined);

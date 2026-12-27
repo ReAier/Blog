@@ -1,3 +1,4 @@
+import { ADMIN_COPY } from '../copy';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
@@ -125,9 +126,7 @@ export function ClipsPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="Code library"
-        title="剪切板"
-        description="管理可独立复用的代码与文本剪切内容。"
+        {...ADMIN_COPY.pages.clips}
         actions={(
           <>
             <input

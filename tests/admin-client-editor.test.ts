@@ -7,6 +7,7 @@ import {
   imageThumbnailUrl,
   managedCoverUrl,
 } from '../admin/client/src/lib/editor-actions';
+import { SITE } from '../src/config';
 import { buildInstantPreview } from '../admin/client/src/lib/preview';
 
 const clientRoot = join(process.cwd(), 'admin', 'client', 'src');
@@ -14,11 +15,11 @@ const readClient = (path: string) => readFile(join(clientRoot, path), 'utf8');
 describe('admin editor insertion helpers', () => {
   it('resolves the chosen cover without a library fetch and keeps its URL local', () => {
     expect(managedCoverUrl('../images/post/file name.webp')).toBe('/media/post/file%20name.webp');
-    expect(managedCoverUrl('https://blog.reaier.top/media/x%20y.webp')).toBe('/media/x%20y.webp');
+    expect(managedCoverUrl(`${SITE.url}/media/x%20y.webp`)).toBe('/media/x%20y.webp');
     expect(managedCoverUrl('/media/%2e%2e/other')).toBeUndefined();
     expect(managedCoverUrl('/media/test%2Fname.png')).toBeUndefined();
     expect(managedCoverUrl('https://example.org/file.webp')).toBeUndefined();
-    expect(managedCoverUrl('https://example.org/media/file.webp')).toBeUndefined();
+    expect(managedCoverUrl('https://example.org/media/file.webp', 'https://notes.example.org')).toBeUndefined();
     expect(managedCoverUrl('https://example.org/media/first.webp?x=1#hi', 'https://example.org')).toBe('/media/first.webp');
     expect(managedCoverUrl()).toBeUndefined();
   });

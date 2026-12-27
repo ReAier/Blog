@@ -25,6 +25,7 @@
 .page-header .eyebrow, .login-page .eyebrow, .card-heading > div > span,
 .panel-heading p, .writing-toolbar > div:first-child > span { color: var(--accent-label); }
 .page-header .page-description { color: var(--photo-caption); }
+.page-header, .login-lead, .login-rule, .form-heading, .card-heading, .stat-card h2 { overflow-wrap: anywhere; }
 .editor-page .writing-toolbar > div:first-child > span { font-size: .72rem; }
 .tag-row, .post-resource-row .tag { max-width: 100%; overflow-wrap: anywhere; }
 .editorial-resource-title, .editorial-resource-detail { overflow-wrap: anywhere; }

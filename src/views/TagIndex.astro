@@ -1,4 +1,5 @@
 ---
+import { tags as copy } from '../copy';
 import type { PublicPost } from '../lib/runtime-content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { collectTags } from '../lib/content';
@@ -7,7 +8,13 @@ interface Props { posts: PublicPost[]; }
 const { posts } = Astro.props;
 const tags = collectTags(posts);
 ---
-<BaseLayout title="标签" description="按主题浏览 Aier's blogs。">
-  <header class="page-head container"><p class="eyebrow">Topics</p><h1 class="page-title">标签</h1><p class="lead">从主题进入，寻找相关的记录与思考。</p></header>
-  <section class="section container"><ul class="tag-list">{tags.map((tag) => <li><a class="tag" href={`/tags/${encodeURIComponent(tag.name)}/`}>#{tag.name} · {tag.count}</a></li>)}</ul></section>
+<BaseLayout title={copy.title} description={copy.description}>
+  <header class="page-head container"><p class="eyebrow">{copy.eyebrow}</p><h1 class="page-title">{copy.title}</h1><p class="lead">{copy.lead}</p></header>
+  <section class="section container">
+    {tags.length > 0 ? (
+      <ul class="tag-list">
+        {tags.map((tag) => <li><a class="tag" href={`/tags/${encodeURIComponent(tag.name)}/`}>#{tag.name} · {tag.count}</a></li>)}
+      </ul>
+    ) : <p class="lead">{copy.empty}</p>}
+  </section>
 </BaseLayout>
