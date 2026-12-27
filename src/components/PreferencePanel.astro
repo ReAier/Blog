@@ -2,7 +2,9 @@
 import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND } from '../lib/preferences';
 ---
 <div class="preference-wrap">
-  <button class="icon-button" type="button" data-preference-trigger aria-label="打开外观设置" aria-expanded="false" aria-controls="preference-panel">◐</button>
+  <button class="icon-button" type="button" data-preference-trigger aria-label="打开外观设置" title="外观设置" aria-expanded="false" aria-controls="preference-panel">
+    <span aria-hidden="true">◐</span>
+  </button>
   <div id="preference-panel" class="preference-panel glass" data-preference-panel data-open="false" aria-label="外观设置">
     <h2 class="preference-title">外观设置</h2>
     <span class="preference-label">主题</span>
@@ -40,22 +42,23 @@ import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND } from '../lib/preferences';
   </div>
 </div>
 <script>
-  import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND, isBackground } from '../lib/preferences';
+  import { DEFAULT_BACKGROUND, isAccent, isBackground, readPreference, resolveTheme, updateBrowserTheme, writePreference } from '../lib/preferences';
 
-  const allowedAccents = new Set(['coral', 'teal', 'indigo', 'amber', 'rose']);
-  const allowedBackgrounds = new Set(BACKGROUND_PRESETS.map((background) => background.name));
   let cleanupPreferences = () => {};
+  let initializedPanel: HTMLElement | undefined;
 
   function initializePreferences() {
+    const panel = document.querySelector<HTMLElement>('[data-preference-panel]');
+    if (!panel || initializedPanel === panel) return;
+    initializedPanel = panel;
     cleanupPreferences();
     const controller = new AbortController();
     const { signal } = controller;
     const root = document.documentElement;
     const trigger = document.querySelector<HTMLButtonElement>('[data-preference-trigger]');
-    const panel = document.querySelector<HTMLElement>('[data-preference-panel]');
-    const themeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]')];
-    const accentButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-accent]')];
-    const backgroundButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-background-choice]')];
+    const themeButtons = [...panel.querySelectorAll<HTMLButtonElement>('[data-theme-choice]')];
+    const accentButtons = [...panel.querySelectorAll<HTMLButtonElement>('[data-accent]')];
+    const backgroundButtons = [...panel.querySelectorAll<HTMLButtonElement>('[data-background-choice]')];
     const colorScheme = matchMedia('(prefers-color-scheme: dark)');
 
     const notify = () => {
@@ -69,24 +72,21 @@ import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND } from '../lib/preferences';
     };
     const applyTheme = (choice: string, announce = true) => {
       const safeChoice = choice === 'dark' || choice === 'light' || choice === 'system' ? choice : 'system';
-      const resolved = safeChoice === 'dark' || safeChoice === 'light'
-        ? safeChoice
-        : colorScheme.matches ? 'dark' : 'light';
+      const resolved = resolveTheme(safeChoice, colorScheme.matches);
       root.dataset.theme = resolved;
+      updateBrowserTheme(resolved);
       root.dataset.themeChoice = safeChoice;
       themeButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.themeChoice === safeChoice)));
       if (announce) notify();
     };
     const applyAccent = (accent: string, announce = true) => {
-      const safeAccent = allowedAccents.has(accent) ? accent : 'rose';
+      const safeAccent = isAccent(accent) ? accent : 'rose';
       root.dataset.accent = safeAccent;
       accentButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.accent === safeAccent)));
       if (announce) notify();
     };
     const applyBackground = (background: string, announce = true) => {
-      const safeBackground = isBackground(background) && allowedBackgrounds.has(background)
-        ? background
-        : DEFAULT_BACKGROUND;
+      const safeBackground = isBackground(background) ? background : DEFAULT_BACKGROUND;
       root.dataset.background = safeBackground;
       backgroundButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.backgroundChoice === safeBackground)));
       if (announce) notify();
@@ -97,10 +97,9 @@ import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND } from '../lib/preferences';
       if (restoreFocus) trigger?.focus();
     };
 
-    applyTheme(localStorage.getItem('aier-theme') || 'system', false);
-    applyAccent(localStorage.getItem('aier-accent-v2') || 'rose', false);
-    applyBackground(localStorage.getItem('aier-background-v1') || DEFAULT_BACKGROUND, false);
-    notify();
+    applyTheme(root.dataset.themeChoice ?? readPreference('aier-theme') ?? 'system', false);
+    applyAccent(root.dataset.accent ?? 'rose', false);
+    applyBackground(root.dataset.background ?? DEFAULT_BACKGROUND, false);
 
     trigger?.addEventListener('click', () => {
       const open = panel?.dataset.open !== 'true';
@@ -110,19 +109,19 @@ import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND } from '../lib/preferences';
 
     themeButtons.forEach((button) => button.addEventListener('click', () => {
       const choice = button.dataset.themeChoice || 'system';
-      localStorage.setItem('aier-theme', choice);
+      writePreference('aier-theme', choice);
       applyTheme(choice);
     }, { signal }));
 
     accentButtons.forEach((button) => button.addEventListener('click', () => {
       const accent = button.dataset.accent || 'rose';
-      localStorage.setItem('aier-accent-v2', accent);
+      writePreference('aier-accent-v2', accent);
       applyAccent(accent);
     }, { signal }));
 
     backgroundButtons.forEach((button) => button.addEventListener('click', () => {
       const background = button.dataset.backgroundChoice || DEFAULT_BACKGROUND;
-      localStorage.setItem('aier-background-v1', background);
+      writePreference('aier-background-v1', background);
       applyBackground(background);
     }, { signal }));
 
@@ -137,7 +136,7 @@ import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND } from '../lib/preferences';
 
     document.addEventListener('astro:before-preparation', () => closePanel(), { signal });
     colorScheme.addEventListener('change', () => {
-      if ((localStorage.getItem('aier-theme') || 'system') === 'system') applyTheme('system');
+      if (root.dataset.themeChoice === 'system') applyTheme('system');
     }, { signal });
 
     cleanupPreferences = () => controller.abort();

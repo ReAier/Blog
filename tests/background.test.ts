@@ -12,17 +12,12 @@ describe('selectable backgrounds', () => {
     await expect(access(new URL(`public/${file}`, root))).resolves.toBeUndefined();
   });
 
-  it('maps all three image preferences and keeps theme overlays', async () => {
+  it('paints the theme overlay over the image and preserves the no-script default', async () => {
     const css = await readFile(new URL('src/styles/global.css', root), 'utf8');
-    expect(css).toContain(":root[data-background='default']");
-    expect(css).toContain("url('/site-background.webp')");
-    expect(css).toContain(":root[data-background='background-2']");
-    expect(css).toContain("url('/site-background-2.webp')");
-    expect(css).toContain(":root[data-background='background-3']");
-    expect(css).toContain("url('/site-background-3.webp')");
-    expect(css).toContain('--backdrop-overlay:');
-    expect(css).toContain(':root[data-theme="dark"]');
-    expect(css).toContain('background-image: var(--backdrop-overlay), var(--page-background)');
+    const layout = await readFile(new URL('src/layouts/BaseLayout.astro', root), 'utf8');
+    expect(css).toMatch(/\.page-background-media::after\s*\{[^}]*background-image:\s*var\(--backdrop-overlay\)/);
+    expect(css).toMatch(/\.page-background-media img\s*\{[^}]*object-fit:\s*cover/);
+    expect(layout).toMatch(/<noscript[^>]*class="page-background-media"[^>]*data-ready[^>]*>\s*<img[^>]*alt=""/);
   });
 
   it('maps every solid preference to approved light and dark colors', async () => {

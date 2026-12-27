@@ -6,6 +6,8 @@ export const SITE = {
   description: 'Aier 的技术笔记、工程实践与独立思考。',
   tagline: '关于技术、AI 与持续构建',
   author: 'Aier',
+  email: 're.aier@outlook.com',
+  github: 'https://github.com/ReAier/',
   locale: 'zh-CN',
   url: 'https://blog.reaier.top',
   navigation: [

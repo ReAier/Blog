@@ -71,8 +71,8 @@ describe('cloud clipboard UI contract', () => {
   });
 
   it('provides a noindex clip detail page and raw text route', async () => {
-    const page = await read('src/pages/clips/[slug].astro');
-    const rawRoute = await read('src/pages/clips/[slug].txt.ts');
+    const page = await read('src/views/Clip.astro');
+    const rawRoute = await read('src/lib/clip-response.ts');
     expect(page).toContain('robots="noindex, nofollow"');
     expect(page).toContain('data-clip-detail');
     expect(page).toContain('set:html={highlightedCode}');
@@ -81,7 +81,7 @@ describe('cloud clipboard UI contract', () => {
   });
 
   it('keeps copy and download actions without a return control', async () => {
-    const detail = await read('src/pages/clips/[slug].astro');
+    const detail = await read('src/views/Clip.astro');
     expect(detail).toContain('data-copy-clip');
     expect(detail).toContain('download={clip.file}');
     expect(detail).not.toContain('data-clip-back');
@@ -91,14 +91,14 @@ describe('cloud clipboard UI contract', () => {
 
   it('registers the clip remark plugin and excludes clip pages from the sitemap', async () => {
     const config = await read('astro.config.ts');
-    expect(config).toContain('remarkClipCards');
-    expect(config).toContain('remarkPlugins: [remarkMath, remarkManagedImages, remarkCalloutCards, remarkClipCards, remarkReferenceCards, remarkProblemCards, remarkMermaid]');
+    expect(await read('src/lib/markdown-pipeline.ts')).toContain('remarkClipCards');
+    expect(config).toContain('unified(markdownOptions(contentPaths.clips))');
     expect(config).toContain("!page.includes('/clips/')");
   });
 
   it('loads one shared copy enhancer for cards and detail pages', async () => {
     const layout = await read('src/layouts/BaseLayout.astro');
-    const detail = await read('src/pages/clips/[slug].astro');
+    const detail = await read('src/views/Clip.astro');
     expect(layout).toContain("import '../scripts/clip-copy'");
     expect(detail).not.toContain('function enhanceDetailCopy');
   });

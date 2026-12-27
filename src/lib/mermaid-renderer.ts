@@ -5,12 +5,20 @@ let renderQueue: Promise<void> = Promise.resolve();
 let nextId = 0;
 const sessionId = Math.random().toString(36).slice(2);
 
-export async function renderMermaidBlocks(
+export function renderMermaidBlocks(
   root: ParentNode,
   theme: string,
   isCurrent: () => boolean = () => true,
 ): Promise<void> {
   const blocks = [...root.querySelectorAll<HTMLElement>('[data-mermaid]')];
+  return renderMermaidFigures(blocks, theme, isCurrent);
+}
+
+export async function renderMermaidFigures(
+  blocks: readonly HTMLElement[],
+  theme: string,
+  isCurrent: () => boolean,
+): Promise<void> {
   if (!blocks.length || !isCurrent()) return;
 
   const task = async () => {
@@ -80,6 +88,7 @@ export async function renderMermaidPreview(
   theme: string,
   isCurrent: () => boolean = () => true,
 ): Promise<string> {
+  if (!html.includes('data-mermaid')) return html;
   // Parse inertly; never attach article HTML to the admin document.
   const preview = new DOMParser().parseFromString(html, 'text/html');
   await renderMermaidBlocks(preview, theme, isCurrent);

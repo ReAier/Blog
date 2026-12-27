@@ -1,9 +1,9 @@
 ---
 import { SITE } from '../config';
-interface Props { title?: string; description?: string; image?: string; article?: boolean; robots?: string; }
-const { title = SITE.title, description = SITE.description, image, article = false, robots } = Astro.props;
+interface Props { title?: string; description?: string; image?: string; article?: boolean; robots?: string; canonicalPath?: string; }
+const { title = SITE.title, description = SITE.description, image, article = false, robots, canonicalPath } = Astro.props;
 const pageTitle = title === SITE.title ? title : `${title} · ${SITE.title}`;
-const canonical = new URL(Astro.url.pathname, SITE.url);
+const canonical = new URL(canonicalPath ?? Astro.url.pathname, SITE.url);
 const imageUrl = image ? new URL(image, SITE.url) : undefined;
 ---
 <title>{pageTitle}</title>

@@ -1,0 +1,22 @@
+---
+import type { PublicPost } from '../lib/runtime-content';
+import PostListItem from '../components/PostListItem.astro';
+import PostSearch from '../components/PostSearch.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { sortPostsNewestFirst } from '../lib/content';
+interface Props { posts: PublicPost[]; }
+const posts = sortPostsNewestFirst(Astro.props.posts);
+---
+<BaseLayout title="文章" description="Aier 的全部文章。">
+  <header class="page-head container">
+    <p class="eyebrow">All writing</p>
+    <h1 class="page-title">文章</h1>
+    <p class="lead">按时间排列的技术笔记、实践记录与个人思考。</p>
+  </header>
+  <section class="section container">
+    {posts.length ? <PostSearch /> : <p class="empty-state">暂时没有公开文章。</p>}
+    <ol class="post-list">
+      {posts.map((post) => <PostListItem post={post} />)}
+    </ol>
+  </section>
+</BaseLayout>

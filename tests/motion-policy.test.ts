@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createFrameGate,
+  fluidCanvasSize,
   isEnhancedNavigation,
   resolveMotionProfile,
   resolvePageKind,
@@ -8,6 +9,21 @@ import {
 } from '../src/lib/motion';
 
 describe('motion policy', () => {
+  it.each([
+    [390, 844, 1.25, true, 180_000],
+    [1440, 960, 1.75, false, 420_000],
+    [3840, 2160, 1.75, false, 420_000],
+  ] as const)('caps the gradient pixel count at %i × %i and preserves proportions', (width, height, dpr, mobile, budget) => {
+    const size = fluidCanvasSize(width, height, dpr, mobile);
+    expect(size.width * size.height).toBeLessThanOrEqual(budget);
+    expect(size.width / size.height).toBeCloseTo(width / height, 2);
+  });
+
+  it('keeps the backing store valid while hidden and avoids enlarging small viewports', () => {
+    expect(fluidCanvasSize(0, 0, 1, true)).toEqual({ width: 1, height: 1 });
+    expect(fluidCanvasSize(320, 360, 1, true)).toEqual({ width: 320, height: 360 });
+  });
+
   it.each([
     ['/', 'home'],
     ['/posts', 'posts'],

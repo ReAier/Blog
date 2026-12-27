@@ -3,7 +3,19 @@ interface Heading { depth: number; slug: string; text: string; }
 const { headings = [] } = Astro.props as { headings: Heading[] };
 const visible = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
 ---
-{visible.length > 0 && <nav class="toc glass" aria-label="文章目录" data-toc>
-  <p class="preference-label">目录</p>
-  <ol>{visible.map((heading) => <li class={`toc-depth-${heading.depth}`}><a data-toc-link href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
-</nav>}
+{visible.length > 0 && (
+  <nav class="toc glass" aria-label="文章目录" data-toc>
+    <p class="preference-label toc-title">目录</p>
+    <button type="button" class="toc-toggle" data-toc-toggle aria-expanded="false" aria-controls="article-sections">
+      文章目录 <span>{visible.length} 节</span>
+      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5" /></svg>
+    </button>
+    <ol id="article-sections">
+      {visible.map((heading) => (
+        <li class={`toc-depth-${heading.depth}`}>
+          <a data-toc-link href={`#${heading.slug}`}>{heading.text}</a>
+        </li>
+      ))}
+    </ol>
+  </nav>
+)}

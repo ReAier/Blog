@@ -1,0 +1,38 @@
+<search class="post-search glass" data-post-search>
+  <label for="post-search">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+    <span class="sr-only">搜索文章标题、摘要或标签</span>
+  </label>
+  <input id="post-search" type="search" placeholder="搜索标题、摘要或标签" autocomplete="off" />
+  <output for="post-search" aria-live="polite"></output>
+</search>
+<p class="empty-state" data-no-results hidden>没有匹配的文章，换个关键词试试。</p>
+
+<script>
+  import { initializePostSearch } from '../scripts/post-search';
+
+  document.addEventListener('astro:page-load', initializePostSearch);
+  initializePostSearch();
+</script>
+
+<style>
+  .post-search {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
+    padding-inline: 16px;
+    border-radius: 15px;
+  }
+  .post-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .14); }
+  label { display: grid; cursor: text; }
+  svg { width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linecap: round; }
+  input { flex: 1; min-width: 0; height: 48px; padding: 0; background: transparent; color: var(--text); outline: none; border: 0; scroll-margin-top: 110px; }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  output { font: .8rem var(--mono); color: var(--muted); }
+  .empty-state { margin: 0; padding: 20px; color: var(--text); text-align: center; }
+  @media (max-width: 360px) {
+    .post-search { gap: 8px; padding-inline: 10px; }
+    input { font-size: .9rem; }
+  }
+</style>

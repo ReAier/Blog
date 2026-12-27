@@ -41,8 +41,14 @@ describe('motion shell', () => {
   });
 
   it('implements pausable WebGL with adaptive fallback and lifecycle synchronization', async () => {
-    const source = await read('src/scripts/fluid-background.ts');
+    const source = [
+      await read('src/scripts/fluid-background.ts'),
+      await read('src/scripts/fluid-renderer.ts'),
+    ].join('\n');
     for (const token of [
+      'transferControlToOffscreen',
+      "new Worker(new URL('./fluid-worker.ts', import.meta.url)",
+      'worker?.terminate()',
       "canvas.getContext('webgl'",
       "document.visibilityState === 'hidden'",
       'prefers-reduced-motion',
@@ -72,7 +78,8 @@ describe('motion shell', () => {
     expect(source).toContain("matchMedia('(prefers-reduced-motion: reduce)')");
     expect(source).toContain("matchMedia('(prefers-color-scheme: dark)')");
     expect(source).toContain('profile.dpr');
-    expect(source).toContain('createFrameGate(profile.fps)');
+    expect(source).toContain('fps: profile.fps');
+    expect(await read('src/scripts/fluid-renderer.ts')).toContain('createFrameGate(next.fps)');
     expect(source).toContain("getPropertyValue('--accent-rgb')");
   });
   it('reinitializes page interactions after Astro swaps', async () => {
@@ -117,14 +124,14 @@ describe('page-specific motion coverage', () => {
   it('renders every page family without reveal markers or delayed visibility', async () => {
     const files = [
       'src/components/PostCard.astro',
-      'src/pages/index.astro',
-      'src/pages/posts/index.astro',
+      'src/views/Home.astro',
+      'src/views/PostIndex.astro',
       'src/pages/tags/index.astro',
-      'src/pages/tags/[tag].astro',
-      'src/pages/archive.astro',
+      'src/views/Tag.astro',
+      'src/views/Archive.astro',
       'src/pages/about.astro',
       'src/pages/404.astro',
-      'src/pages/clips/[slug].astro',
+      'src/views/Clip.astro',
       'src/layouts/PostLayout.astro',
     ];
     for (const file of files) {
@@ -141,7 +148,7 @@ describe('page-specific motion coverage', () => {
 
   it('adds pointer-light cards and disables pointer behavior on hoverless devices', async () => {
     const card = await read('src/components/PostCard.astro');
-    const home = await read('src/pages/index.astro');
+    const home = await read('src/views/Home.astro');
     const controller = await read('src/scripts/motion-controller.ts');
     const css = await read('src/styles/global.css');
 
@@ -212,7 +219,8 @@ describe('motion safety and accessibility', () => {
     const config = await read('src/config.ts');
     const rss = await read('src/pages/rss.xml.ts');
     expect(config).not.toContain("{ label: 'RSS', href: '/rss.xml' }");
-    expect(rss).toContain("from '@astrojs/rss'");
+    expect(rss).toContain("from '../lib/rss'");
+    expect(await read('src/lib/rss.ts')).toContain("from '@astrojs/rss'");
   });
 
 

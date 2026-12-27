@@ -5,8 +5,8 @@ const currentPath = Astro.url.pathname;
 ---
 <header class="site-header">
   <div class="container nav-shell glass">
-    <a class="site-mark" href="/" aria-label={`${SITE.title} 首页`}>AIER<span>.</span></a>
-    <nav class="site-nav" aria-label="主导航" data-site-nav data-open="false">
+    <a class="site-mark" href="/" aria-label={`${SITE.title} 首页`}>{SITE.mark.slice(0, -1)}<span>{SITE.mark.slice(-1)}</span></a>
+    <nav id="primary-navigation" class="site-nav" aria-label="主导航" data-site-nav data-open="false">
       {SITE.navigation.map((item) => (
         <a href={item.href} aria-current={currentPath === item.href || (item.href !== '/' && currentPath.startsWith(item.href)) ? 'page' : undefined}>{item.label}</a>
       ))}
@@ -14,7 +14,7 @@ const currentPath = Astro.url.pathname;
     </nav>
     <div class="header-actions">
       <PreferencePanel />
-      <button class="icon-button mobile-toggle" type="button" data-menu-trigger aria-label="打开导航菜单" aria-expanded="false">☰</button>
+      <button class="icon-button mobile-toggle" type="button" data-menu-trigger aria-label="切换导航菜单" aria-expanded="false" aria-controls="primary-navigation">☰</button>
     </div>
   </div>
 </header>

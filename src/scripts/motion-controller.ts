@@ -2,6 +2,10 @@ import { isEnhancedNavigation, resolvePageKind } from '../lib/motion';
 
 const ARTICLE_SELECTOR = '.prose h2[id], .prose h3[id]';
 
+function involvesArticle({ from, to }: { from: URL; to: URL }): boolean {
+  return resolvePageKind(from.pathname) === 'article' || resolvePageKind(to.pathname) === 'article';
+}
+
 function onAbort(signal: AbortSignal, cleanup: () => void) {
   signal.addEventListener('abort', cleanup, { once: true });
 }
@@ -41,7 +45,8 @@ export function initializeMotionPage(): () => void {
   if (shell) shell.dataset.pageKind = pageKind;
 
   const updateHeaderDensity = () => {
-    document.body.dataset.headerCompact = String(scrollY > 32);
+    const compact = String(scrollY > 32);
+    if (document.body.dataset.headerCompact !== compact) document.body.dataset.headerCompact = compact;
   };
   const headerFrame = scheduleFrame(updateHeaderDensity);
   addEventListener('scroll', headerFrame.schedule, { passive: true, signal });
@@ -109,25 +114,48 @@ export function initializeMotionPage(): () => void {
     progress?.style.setProperty('--reading-progress', '0');
   }
 
+  const tocToggle = document.querySelector<HTMLButtonElement>('[data-toc-toggle]');
+  tocToggle?.addEventListener('click', () => {
+    tocToggle.setAttribute('aria-expanded', String(tocToggle.getAttribute('aria-expanded') !== 'true'));
+  }, { signal });
   const tocLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc-link]')];
   const headings = [...document.querySelectorAll<HTMLElement>(ARTICLE_SELECTOR)];
-  if ('IntersectionObserver' in window && tocLinks.length && headings.length) {
+  if (tocLinks.length && headings.length) {
     const linkById = new Map(tocLinks.map((link) => [decodeURIComponent(link.hash.slice(1)), link]));
-    const visible = new Map<string, IntersectionObserverEntry>();
-    const updateCurrent = () => {
-      const candidates = [...visible.values()]
-        .filter((entry) => entry.isIntersecting)
-        .sort((a, b) => Math.abs(a.boundingClientRect.top - 120) - Math.abs(b.boundingClientRect.top - 120));
-      const current = candidates[0]?.target as HTMLElement | undefined;
-      tocLinks.forEach((link) => link.removeAttribute('aria-current'));
-      if (current) linkById.get(current.id)?.setAttribute('aria-current', 'location');
+    let current: HTMLAnchorElement | undefined;
+    const updateSection = () => {
+      // A hash jump can skip many headings without producing intersection entries for them.
+      let low = 0;
+      let high = headings.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (headings[middle].getBoundingClientRect().top <= 122) low = middle + 1;
+        else high = middle;
+      }
+      const index = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 1
+        ? headings.length - 1 : Math.max(0, low - 1);
+      const next = linkById.get(headings[index].id);
+      if (current === next) return;
+      current?.removeAttribute('aria-current');
+      current = next;
+      current?.setAttribute('aria-current', 'location');
     };
-    const tocObserver = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => visible.set((entry.target as HTMLElement).id, entry));
-      updateCurrent();
-    }, { rootMargin: '-96px 0px -68% 0px', threshold: [0, 1] });
-    headings.forEach((heading) => tocObserver.observe(heading));
-    onAbort(signal, () => tocObserver.disconnect());
+    const sectionFrame = scheduleFrame(updateSection);
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(sectionFrame.schedule, {
+        rootMargin: '-122px 0px 0px 0px', threshold: [0, 1],
+      });
+      headings.forEach((heading) => observer.observe(heading));
+      onAbort(signal, () => observer.disconnect());
+    }
+    if ('IntersectionObserver' in window && 'onscrollend' in window) {
+      document.addEventListener('scrollend', sectionFrame.schedule, { signal });
+    } else {
+      addEventListener('scroll', sectionFrame.schedule, { passive: true, signal });
+    }
+    addEventListener('hashchange', sectionFrame.schedule, { signal });
+    onAbort(signal, sectionFrame.cancel);
+    updateSection();
   }
 
   const closeMenu = () => {
@@ -138,7 +166,7 @@ export function initializeMotionPage(): () => void {
     const open = nav?.dataset.open !== 'true';
     if (nav) nav.dataset.open = String(open);
     menuTrigger.setAttribute('aria-expanded', String(open));
-    if (open) requestAnimationFrame(positionNavIndicator);
+    if (open) nav?.querySelector('a')?.focus({ preventScroll: true });
   }, { signal });
   nav?.addEventListener('click', (event) => {
     if ((event.target as Element | null)?.closest('a')) closeMenu();
@@ -148,7 +176,10 @@ export function initializeMotionPage(): () => void {
     if (target && nav?.dataset.open === 'true' && !nav.contains(target) && !menuTrigger?.contains(target)) closeMenu();
   }, { signal });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeMenu();
+    if (event.key === 'Escape' && nav?.dataset.open === 'true') {
+      closeMenu();
+      menuTrigger?.focus();
+    }
   }, { signal });
 
   const positionNavIndicator = () => {
@@ -183,14 +214,26 @@ export function initializeMotionPage(): () => void {
   }, { signal });
 
   let transitionFallback = 0;
-  document.addEventListener('astro:before-preparation', () => {
-    document.documentElement.dataset.transitioning = 'true';
+  document.addEventListener('astro:before-preparation', (event) => {
     closeMenu();
     clearTimeout(transitionFallback);
-    transitionFallback = window.setTimeout(() => {
-      document.documentElement.dataset.motionReady = 'true';
-  document.documentElement.dataset.transitioning = 'false';
-    }, 1200);
+    const showVeil = !involvesArticle(event);
+    document.documentElement.dataset.transitioning = String(showVeil);
+    if (showVeil) {
+      transitionFallback = window.setTimeout(() => {
+        document.documentElement.dataset.transitioning = 'false';
+      }, 1200);
+    }
+  }, { signal });
+  document.addEventListener('astro:before-swap', (event) => {
+    if (!involvesArticle(event)) return;
+    document.documentElement.dataset.transitioning = 'false';
+    // Swap immediately without blending full-page snapshots over the article.
+    // Native transitions reject ready when deliberately skipped, even when the swap succeeds.
+    void event.viewTransition.ready?.catch((reason: unknown) => {
+      if (!(reason instanceof DOMException && reason.name === 'AbortError')) throw reason;
+    });
+    event.viewTransition.skipTransition();
   }, { signal });
   onAbort(signal, () => clearTimeout(transitionFallback));
 
@@ -202,7 +245,10 @@ export function initializeMotionPage(): () => void {
 }
 
 let cleanup = () => {};
+let activeBody: HTMLElement | undefined;
 const boot = () => {
+  if (activeBody === document.body) return;
+  activeBody = document.body;
   cleanup();
   cleanup = initializeMotionPage();
 };

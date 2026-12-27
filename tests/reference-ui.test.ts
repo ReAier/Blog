@@ -6,8 +6,10 @@ const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 
 describe('reference card integration', () => {
   it('registers the reference plugin after the existing markdown plugins', async () => {
     const config = await read('astro.config.ts');
-    expect(config).toContain("import { remarkReferenceCards } from './src/lib/remark-reference-card'");
-    expect(config).toContain('remarkPlugins: [remarkMath, remarkManagedImages, remarkCalloutCards, remarkClipCards, remarkReferenceCards, remarkProblemCards, remarkMermaid]');
+    const pipeline = await read('src/lib/markdown-pipeline.ts');
+    expect(pipeline).toContain("import { remarkReferenceCards } from './remark-reference-card'");
+    expect(config).toContain('unified(markdownOptions(contentPaths.clips))');
+    expect(pipeline).toContain('remarkCalloutCards, remarkReferenceCards, remarkProblemCards, remarkMermaid');
   });
 
   it('defines responsive, accessible reference-card styles', async () => {

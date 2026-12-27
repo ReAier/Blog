@@ -24,22 +24,22 @@ describe('post cover rendering contract', () => {
   });
 
   it('uses shared cover-aware components across card and row layouts', async () => {
-    const home = await read('src/pages/index.astro');
-    const posts = await read('src/pages/posts/index.astro');
-    const tag = await read('src/pages/tags/[tag].astro');
+    const home = await read('src/views/Home.astro');
+    const posts = await read('src/views/PostIndex.astro');
+    const tag = await read('src/views/Tag.astro');
 
     expect(home).toContain("import PostCard from '../components/PostCard.astro'");
     expect(home).toContain("import PostListItem from '../components/PostListItem.astro'");
     expect(home).toContain('<PostCard post={post} headingLevel={3} tagLimit={1} />');
     expect(home).toContain('<PostListItem post={post} />');
-    expect(posts).toContain("import PostListItem from '../../components/PostListItem.astro'");
+    expect(posts).toContain("import PostListItem from '../components/PostListItem.astro'");
     expect(posts).toContain('<PostListItem post={post} />');
     expect(tag).toContain('<PostListItem post={post} />');
   });
 
   it('keeps detail covers metadata-only and archive entries text-only', async () => {
     const layout = await read('src/layouts/PostLayout.astro');
-    const archive = await read('src/pages/archive.astro');
+    const archive = await read('src/views/Archive.astro');
 
     expect(layout).toContain('const cover = resolveCoverUrl(entry.data.cover);');
     expect(layout).toContain('image={cover}');

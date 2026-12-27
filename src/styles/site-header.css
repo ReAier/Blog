@@ -1,6 +1,7 @@
 :root {
   --site-header-surface: rgba(255, 254, 250, .78);
   --site-header-surface-solid: #fffefa;
+  --site-menu-surface: rgba(255, 254, 250, .94);
   --site-header-text: #171816;
   --site-header-muted: #686a64;
   --site-header-line: rgba(23, 24, 22, .14);
@@ -11,6 +12,7 @@
 :root[data-theme='dark'] {
   --site-header-surface: rgba(20, 22, 24, .72);
   --site-header-surface-solid: #17191b;
+  --site-menu-surface: rgba(23, 25, 27, .94);
   --site-header-text: #f2f1ed;
   --site-header-muted: #b1b1ad;
   --site-header-line: rgba(241, 239, 231, .13);
@@ -38,6 +40,12 @@
   -webkit-backdrop-filter: blur(22px) saturate(145%);
   backdrop-filter: blur(22px) saturate(145%);
 }
+
+/* Menus nested inside the frosted header can't blur the page a second time. */
+.nav-shell .preference-panel,
+.nav-shell .appearance-panel,
+.nav-shell .settings-menu,
+.auth-utility-bar .appearance-panel { background: var(--site-menu-surface); }
 
 .nav-shell {
   width: min(calc(100% - 40px), var(--site-header-content));

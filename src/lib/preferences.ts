@@ -22,6 +22,27 @@ export type BackgroundName = (typeof BACKGROUND_PRESETS)[number]['name'];
 export const DEFAULT_ACCENT: AccentName = 'rose';
 export const DEFAULT_BACKGROUND: BackgroundName = 'default';
 export type ResolvedTheme = 'light' | 'dark';
+export const THEME_COLORS = { light: '#f4f1eb', dark: '#0d0f11' } as const;
+
+export function updateBrowserTheme(theme: ResolvedTheme): void {
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
+}
+
+export function readPreference(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function writePreference(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Keep the in-memory selection when the browser disables storage.
+  }
+}
 
 export function isAccent(value: unknown): value is AccentName {
   return typeof value === 'string' && ACCENTS.some((accent) => accent.name === value);

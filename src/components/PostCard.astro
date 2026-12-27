@@ -25,7 +25,9 @@ const tags = tagLimit === undefined ? post.data.tags : post.data.tags.slice(0, t
 ---
 <article class="post-card" data-motion-card data-has-cover={cover ? 'true' : undefined}>
   {cover && <img class="post-card__cover" src={cover} alt="" loading="lazy" decoding="async" onerror="this.closest('[data-has-cover]')?.removeAttribute('data-has-cover'); this.setAttribute('hidden', '')" />}
-  <PostMeta publishedAt={post.data.publishedAt} updatedAt={post.data.updatedAt} tags={tags} />
-  <Heading><a href={`/posts/${post.id}/`}>{post.data.title}</a></Heading>
-  <p>{post.data.description}</p>
+  <a class="post-card__link" href={`/posts/${post.id}/`} aria-label={post.data.title}>
+    <PostMeta publishedAt={post.data.publishedAt} updatedAt={post.data.updatedAt} tags={tags} />
+    <Heading>{post.data.title}</Heading>
+    <p>{post.data.description}</p>
+  </a>
 </article>

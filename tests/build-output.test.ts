@@ -51,6 +51,25 @@ describe('production build output', () => {
       expect(html).toContain('data-reading-progress');
       expect(html).toContain('data-motion-status');
       expect(html).toContain('data-astro-transition-persist="motion-shell"');
+      expect(html).toContain('data-astro-transition-persist="page-background"');
+    }
+  });
+
+  it('ships KaTeX with swap display and preserves the emitted font URLs', async () => {
+    const assets = await readdir(dist('_astro/'));
+    const css = (await Promise.all(assets.filter((file) => file.endsWith('.css'))
+      .map((file) => readFile(dist(`_astro/${file}`), 'utf8')))).join('\n');
+    const faces = [...css.matchAll(/@font-face\s*\{([^}]+)\}/g)]
+      .map(([, declarations]) => declarations)
+      .filter((declarations) => /font-family:\s*["']?KaTeX_/.test(declarations));
+    expect(faces.length).toBeGreaterThan(0);
+    for (const face of faces) {
+      expect(face).toMatch(/font-display:\s*swap\b/);
+    }
+    const woff2 = [...faces.join('\n').matchAll(/url\(["']?([^"')]+\.woff2)["']?\)/g)];
+    expect(woff2.length).toBeGreaterThan(0);
+    for (const [, url] of woff2) {
+      await expect(access(new URL(url.replace(/^\//, ''), dist('')))).resolves.toBeUndefined();
     }
   });
 

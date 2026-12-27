@@ -1,6 +1,5 @@
 ---
 import '../styles/global.css';
-import 'katex/dist/katex.min.css';
 import { ClientRouter } from 'astro:transitions';
 import SeoHead from '../components/SeoHead.astro';
 import SiteHeader from '../components/SiteHeader.astro';
@@ -8,38 +7,61 @@ import SiteFooter from '../components/SiteFooter.astro';
 import CodeEnhancer from '../components/CodeEnhancer.astro';
 import MotionShell from '../components/MotionShell.astro';
 import { resolvePageKind } from '../lib/motion';
-import { BACKGROUND_PRESETS, DEFAULT_BACKGROUND } from '../lib/preferences';
-interface Props { title?: string; description?: string; image?: string; article?: boolean; robots?: string; }
+import { ACCENTS, BACKGROUND_PRESETS, DEFAULT_BACKGROUND, THEME_COLORS } from '../lib/preferences';
+interface Props { title?: string; description?: string; image?: string; article?: boolean; robots?: string; canonicalPath?: string; }
 const props = Astro.props;
 const pageKind = props.article ? 'article' : resolvePageKind(Astro.url.pathname);
-const backgroundNames = BACKGROUND_PRESETS.map((background) => background.name);
+const backgroundImages = Object.fromEntries(BACKGROUND_PRESETS.map((background) => [
+  background.name, background.kind === 'image' ? background.src : null,
+]));
+const accentNames = ACCENTS.map((accent) => accent.name);
+const defaultBackground = BACKGROUND_PRESETS.find((background) => background.name === DEFAULT_BACKGROUND);
 ---
 <html lang="zh-CN" data-theme="light" data-accent="rose" data-background="default">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
     <meta name="generator" content={Astro.generator} />
-    <meta name="theme-color" content="#f4f1eb" />
-    <script is:inline define:vars={{ backgroundNames, defaultBackground: DEFAULT_BACKGROUND }}>
+    <meta name="theme-color" content={THEME_COLORS.light} />
+    <script is:inline define:vars={{ accentNames, backgroundImages, defaultBackground: DEFAULT_BACKGROUND, themeColors: THEME_COLORS }}>
       (() => {
-        const allowed = new Set(['coral','teal','indigo','amber','rose']);
-        const savedTheme = localStorage.getItem('aier-theme') || 'system';
-        const savedAccent = localStorage.getItem('aier-accent-v2') || 'rose';
-        const savedBackground = localStorage.getItem('aier-background-v1') || defaultBackground;
+        if (document.documentElement.dataset.themeChoice) return;
+        const read = (key) => {
+          try { return localStorage.getItem(key); } catch { return null; }
+        };
+        const savedTheme = read('aier-theme') || 'system';
+        const savedAccent = read('aier-accent-v2') || 'rose';
+        const savedBackground = read('aier-background-v1') || defaultBackground;
         const theme = savedTheme === 'dark' || savedTheme === 'light'
           ? savedTheme
           : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content = themeColors[theme];
         document.documentElement.dataset.themeChoice = savedTheme;
-        document.documentElement.dataset.accent = allowed.has(savedAccent) ? savedAccent : 'rose';
-        document.documentElement.dataset.background = backgroundNames.includes(savedBackground) ? savedBackground : defaultBackground;
+        document.documentElement.dataset.accent = accentNames.includes(savedAccent) ? savedAccent : 'rose';
+        const background = Object.hasOwn(backgroundImages, savedBackground) ? savedBackground : defaultBackground;
+        document.documentElement.dataset.background = background;
+        if (backgroundImages[background]) {
+          const preload = document.createElement('link');
+          preload.rel = 'preload';
+          preload.as = 'image';
+          preload.href = backgroundImages[background];
+          document.head.append(preload);
+        }
       })();
     </script>
     <SeoHead {...props} />
     <ClientRouter />
   </head>
   <body data-page-kind={pageKind}>
-    <div class="page-background" aria-hidden="true"></div>
+    <div class="page-background" aria-hidden="true" transition:persist="page-background">
+      <div class="page-background-media"></div>
+      {defaultBackground?.kind === 'image' && (
+        <noscript class="page-background-media" data-ready>
+          <img src={defaultBackground.src} alt="" />
+        </noscript>
+      )}
+    </div>
     <MotionShell pageKind={pageKind} />
     <a class="skip-link" href="#main-content">跳至正文</a>
     <SiteHeader />
@@ -47,6 +69,7 @@ const backgroundNames = BACKGROUND_PRESETS.map((background) => background.name);
     <SiteFooter />
     <CodeEnhancer />
     <script>
+      import '../scripts/page-appearance';
       import '../scripts/clip-copy';
       import '../scripts/mermaid';
     </script>

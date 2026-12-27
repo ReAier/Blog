@@ -6,8 +6,9 @@ const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 
 describe('callout card integration', () => {
   it('registers the callout plugin in the Markdown pipeline', async () => {
     const config = await read('astro.config.ts');
-    expect(config).toContain("import { remarkCalloutCards } from './src/lib/remark-callout-card'");
-    expect(config).toContain('remarkPlugins: [remarkMath, remarkManagedImages, remarkCalloutCards, remarkClipCards, remarkReferenceCards, remarkProblemCards, remarkMermaid]');
+    const pipeline = await read('src/lib/markdown-pipeline.ts');
+    expect(pipeline).toContain("import { remarkCalloutCards } from './remark-callout-card'");
+    expect(config).toContain('unified(markdownOptions(contentPaths.clips))');
   });
 
   it('defines responsive and accessible callout styles', async () => {

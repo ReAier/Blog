@@ -84,3 +84,14 @@ export function createFrameGate(fps: 30 | 60) {
     return true;
   };
 }
+
+// The background is a soft gradient. Match the viewport aspect ratio without
+// allocating a full-resolution backing store on large or high-DPI screens.
+export function fluidCanvasSize(width: number, height: number, dpr: number, mobile: boolean) {
+  const budget = mobile ? 180_000 : 420_000;
+  const scale = Math.min(dpr, Math.sqrt(budget / Math.max(1, width * height)));
+  return {
+    width: Math.max(1, Math.floor(width * scale)),
+    height: Math.max(1, Math.floor(height * scale)),
+  };
+}
