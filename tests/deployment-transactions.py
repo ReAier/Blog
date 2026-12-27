@@ -35,6 +35,8 @@ class DeploymentTransactions(unittest.TestCase):
                      self.private / 'old-public', self.helpers, self.redirects.parent, self.root / 'bin']:
             path.mkdir(parents=True, exist_ok=True)
         (self.code / 'current').symlink_to(self.old)
+        (self.old / '.site-origin').write_text('https://notes.example.org\n')
+        (self.old / '.admin-origin').write_text('https://desk.example.org\n')
         (self.public / 'current').symlink_to(self.public / 'releases/old-public')
         (self.public / 'current/index.html').write_text('old site')
         self.hash = hashlib.sha256(b'published').hexdigest()
@@ -44,7 +46,9 @@ class DeploymentTransactions(unittest.TestCase):
         self.redirects.write_text('old redirects')
         for name in ['publish-release', 'publish-worker']:
             (self.helpers / f'aier-blog-{name}').write_text(f'old {name}')
-        for script in ['install-code.sh', 'publish-release.sh', 'publish-worker.sh']:
+        for script in ['install-code.sh', 'publish-release.sh', 'publish-worker.sh', 'check-host.sh',
+                       'bootstrap.sh', 'nginx-site.conf', 'nginx-admin.conf', 'aier-blog-admin.service',
+                       'aier-blog-publish.path', 'aier-blog-publish.service']:
             text = (REPO / 'deployment' / script).read_text()
             replacements = {
                 '/var/lib/aier-blog-published': str(self.private),
@@ -52,8 +56,15 @@ class DeploymentTransactions(unittest.TestCase):
                 '/var/lib/aier-blog-public-summaries': str(self.data / 'publish-summaries'),
                 '/var/lib/aier-blog': str(self.data),
                 '/var/www/aier-blog': str(self.public),
+                'mkdir -p /var/www': 'mkdir -p ' + str(self.root),
                 '/opt/aier-blog': str(self.code),
                 '/etc/nginx/snippets/aier-blog-redirects.conf': str(self.redirects),
+                '/etc/nginx/snippets': str(self.redirects.parent),
+                '/etc/nginx/conf.d': str(self.root / 'nginx/sites'),
+                '/etc/letsencrypt/live': str(self.root / 'certs'),
+                '/etc/systemd/system': str(self.root / 'units'),
+                '/etc/aier-blog': str(self.root / 'config'),
+                '/usr/bin/node|/usr/local/bin/node': str(self.root / 'bin/node'),
                 '/usr/local/sbin': str(self.helpers),
                 '/run/lock/aier-blog-deployment.lock': str(self.lock),
             }
@@ -69,35 +80,80 @@ class DeploymentTransactions(unittest.TestCase):
         self.stub('sleep', '#!/bin/bash\nexit 0\n')
         self.stub('systemctl', '#!/bin/bash\nif [[ \"$1\" == show ]]; then echo inactive; exit 0; fi\nprintf "%s\\n" "$*" >> "$TEST_ROOT/services.log"\n')
         self.stub('install', '#!/bin/bash\nargs=(); while [[ $# -gt 0 ]]; do case "$1" in -o|-g) shift 2;; *) args+=("$1"); shift;; esac; done\nexec /usr/bin/install "${args[@]}"\n')
-        self.stub('nginx', '#!/bin/bash\n[[ "${FAIL_STEP:-}" != nginx ]]\n')
-        self.stub('curl', '#!/bin/bash\ncase "$*" in *4310*) [[ "${FAIL_STEP:-}" != admin-health ]];; *) [[ "${FAIL_STEP:-}" != public-health ]];; esac\n')
+        self.stub('nginx', '''#!/bin/bash
+[[ "${FAIL_STEP:-}" != nginx ]] || exit 1
+if [[ "$1" == -T ]]; then
+  echo "# server_name desk.example.org;"
+  [[ "$FAIL_STEP" == no-include ]] || echo "include $TEST_ROOT/nginx/sites/*.conf;"
+  if [[ "$FAIL_STEP" == duplicate ]]; then echo "server { server_name other.example.org DESK.EXAMPLE.ORG; }"; fi
+fi
+''')
+        self.stub('curl', '''#!/bin/bash
+echo "$*" >> "$TEST_ROOT/health.log"
+target="$*"
+output=/dev/null
+while [[ "$#" -gt 0 ]]; do
+  if [[ "$1" == --output ]]; then output="$2"; shift; fi
+  shift
+done
+case "$target" in
+  *4310*) [[ "${FAIL_STEP:-}" != admin-health ]]; exit $? ;;
+  *desk.example.org*)
+    [[ "$FAIL_STEP" != admin-tls ]] || exit 1
+    if [[ "$FAIL_STEP" == wrong-admin ]]; then echo 'other site'; else echo '{"ok":true}'; fi > "$output" ;;
+  *)
+    [[ "$FAIL_STEP" != public-health ]] || exit 1
+    if [[ "$FAIL_STEP" == wrong-site ]]; then echo 'unrelated'; else cat "$TEST_ROOT/public/current/index.html"; fi > "$output" ;;
+esac
+if [[ "$FAIL_STEP" == redirect ]]; then echo 302; else echo 200; fi
+''')
+        self.stub('useradd', '#!/bin/bash\ntouch "$TEST_ROOT/new-user"\n')
+        self.stub('userdel', '#!/bin/bash\nrm -f "$TEST_ROOT/new-user"\n')
+        self.stub('getent', '#!/bin/bash\nexit 2\n')
+        self.stub('id', '#!/bin/bash\n[[ -f "$TEST_ROOT/new-user" ]]\n')
+        self.stub('openssl', '#!/bin/bash\necho "does match certificate"\n')
         self.stub('npm', '''#!/bin/bash
 set -e
 [[ "$*" != "${FAIL_STEP:-}" ]] || exit 1
 case "$*" in
   'run renderer:build') mkdir -p renderer/dist; printf 'sealed' > renderer/dist/artifact.json; chmod 0600 renderer/dist/artifact.json ;;
-  'run admin:validate-content') cat "$BLOG_CONTENT_ROOT/post.md" > .deploy-redirects.conf ;;
-  'run admin:migrate-independent-assets') printf ' migrated' >> "$BLOG_CONTENT_ROOT/post.md" ;;
+  'run admin:validate-content') if [[ -f "$BLOG_CONTENT_ROOT/post.md" ]]; then cat "$BLOG_CONTENT_ROOT/post.md" > .deploy-redirects.conf; else : > .deploy-redirects.conf; fi ;;
+  'run admin:migrate-independent-assets') if [[ -f "$BLOG_CONTENT_ROOT/post.md" ]]; then printf ' migrated' >> "$BLOG_CONTENT_ROOT/post.md"; fi ;;
 esac
 ''')
         self.stub('node', '''#!/usr/bin/env python3
 import hashlib, json, os, pathlib, shutil, sys
 root = pathlib.Path(os.environ['TEST_ROOT'])
-if sys.argv[-1].endswith('render-system-content.ts'):
+def digest_for(source):
+    post = source / 'post.md'
+    return hashlib.sha256(post.read_bytes() if post.exists() else b'').hexdigest()
+if '-e' in sys.argv:
+    sys.exit(0)
+elif sys.argv[-1].endswith('deployment-origins.ts'):
+    pathlib.Path('.site-origin').write_text('https://notes.example.org')
+    pathlib.Path('.admin-origin').write_text('https://desk.example.org')
+elif sys.argv[-1].endswith('render-system-content.ts'):
+    assert os.environ.get('BLOG_SITE_ORIGIN') == 'https://notes.example.org'
     source = pathlib.Path(os.environ['BLOG_CONTENT_ROOT'])
     job = pathlib.Path(os.environ['BLOG_SYSTEM_RENDER_JOB'])
     (job / 'dist').mkdir()
-    shutil.copyfile(source / 'post.md', job / 'dist/index.html')
-    digest = hashlib.sha256((source / 'post.md').read_bytes()).hexdigest()
+    if (source / 'post.md').exists():
+        shutil.copyfile(source / 'post.md', job / 'dist/index.html')
+    else:
+        (job / 'dist/index.html').write_text('empty homepage')
+    digest = digest_for(source)
     (job / '.render-summary.json').write_text(json.dumps(dict(
         version=1, codeRelease=pathlib.Path.cwd().name, contentHash=digest,
         rendererDigest=digest, renderContextHash=digest, outputs={})))
+elif sys.argv[-1] == '--empty':
+    (pathlib.Path('src/content/blog')).mkdir(parents=True)
+    pathlib.Path('.published-content-hash').write_text(digest_for(pathlib.Path('src/content')))
 elif sys.argv[-1].endswith('prepare-system-content.ts'):
     source = root / 'private' / (root / 'public/current').resolve().name
     shutil.copytree(source, pathlib.Path('src/content'))
     pathlib.Path('.published-content-hash').write_text(hashlib.sha256((source / 'post.md').read_bytes()).hexdigest())
 else:
-    print(hashlib.sha256((pathlib.Path(os.environ['BLOG_CONTENT_ROOT']) / 'post.md').read_bytes()).hexdigest())
+    print(digest_for(pathlib.Path(os.environ['BLOG_CONTENT_ROOT'])))
 ''')
         self.env = {**os.environ, 'PATH': f'{self.root}/bin:/usr/bin:/bin', 'TEST_ROOT': str(self.root)}
         self.workspace = self.data / 'jobs/job/workspace'
@@ -118,7 +174,7 @@ else:
         command = ['bash', str(self.new / 'deployment' / name), *map(str, args)]
         if prefix:
             command = prefix + command
-        return subprocess.run(command, env={**self.env, 'FAIL_STEP': fail}, capture_output=True, text=True, timeout=15)
+        return subprocess.run(command, cwd=self.new, env={**self.env, 'FAIL_STEP': fail}, capture_output=True, text=True, timeout=15)
 
     def publish(self, **kwargs):
         return self.run_script('publish-release.sh', [self.workspace / 'dist', self.hash, 'content-new', self.workspace / '.deploy-redirects.conf'], **kwargs)
@@ -131,6 +187,93 @@ else:
     def assert_old_site(self):
         self.assertEqual((self.public / 'current').resolve().name, 'old-public')
         self.assertEqual(self.redirects.read_text(), 'old redirects')
+
+    def fresh_host(self):
+        (self.code / 'current').unlink()
+        self.redirects.unlink()
+        for path in [self.old, self.public, self.private, self.data, self.helpers]:
+            shutil.rmtree(path)
+        for path in [self.helpers, self.root / 'units', self.root / 'nginx/sites', self.root / 'certs/shared']:
+            path.mkdir(parents=True, exist_ok=True)
+        for name in ['fullchain.pem', 'privkey.pem']:
+            (self.root / 'certs/shared' / name).write_text('fixture')
+
+    def initialize(self, fail=''):
+        return self.run_script('bootstrap.sh', ['new', self.root / 'archive', 'notes.example.org',
+                                               'desk.example.org', 'shared'], fail=fail)
+
+    def test_fresh_install_builds_empty_site_and_protects_it_from_reinitialization(self):
+        self.fresh_host()
+        result = self.initialize()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.public / 'current/index.html').read_text(), 'empty homepage')
+        self.assertTrue((self.private / 'system-new/blog').is_dir())
+        self.assertTrue((self.data / 'content/images').is_dir())
+        self.assertTrue((self.data / 'publish-requests').is_dir())
+        self.assertEqual(len(list((self.root / 'units').iterdir())), 3)
+        config = (self.root / 'nginx/sites/aier-blog.conf').read_text()
+        for host in ['notes.example.org', 'desk.example.org']:
+            self.assertIn('server_name ' + host + ';', config)
+            self.assertIn(host + ':443:127.0.0.1', (self.root / 'health.log').read_text())
+            self.assertIn('https://' + host, (self.root / 'config/admin.env').read_text())
+        self.assertIn('/shared/fullchain.pem', config)
+        self.assertNotIn('__HOST__', config)
+        self.assertIn('enable aier-blog-admin.service', (self.root / 'services.log').read_text())
+        self.assertNotEqual(self.initialize().returncode, 0)
+        self.assertEqual((self.public / 'current/index.html').read_text(), 'empty homepage')
+
+    def test_setup_never_replaces_data_or_initializes_during_normal_upgrade(self):
+        self.fresh_host()
+        self.assertNotEqual(self.upgrade().returncode, 0)
+        self.data.mkdir()
+        (self.data / 'existing').write_text('leave intact')
+        self.assertNotEqual(self.initialize().returncode, 0)
+        self.assertEqual((self.data / 'existing').read_text(), 'leave intact')
+        self.assertFalse((self.root / 'new-user').exists())
+
+    def test_missing_tls_stops_first_install_before_provisioning(self):
+        self.fresh_host()
+        (self.root / 'certs/shared/fullchain.pem').unlink()
+        self.assertNotEqual(self.initialize().returncode, 0)
+        self.assertFalse(self.data.exists())
+        self.assertFalse((self.root / 'new-user').exists())
+
+    def test_preflight_requires_active_conf_directory_and_unused_domains(self):
+        self.fresh_host()
+        for failure in ['no-include', 'duplicate']:
+            with self.subTest(failure=failure):
+                result = self.run_script('check-host.sh', ['notes.example.org', 'desk.example.org', 'shared'], fail=failure)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.data.exists())
+                self.assertFalse((self.root / 'new-user').exists())
+
+    def test_system_health_rejects_unrelated_admin_response(self):
+        self.assert_failed_upgrade('wrong-admin')
+
+    def test_rejects_redirect_or_unrelated_homepage_after_switch(self):
+        for failure in ['redirect', 'wrong-site']:
+            with self.subTest(failure=failure):
+                self.assertNotEqual(self.publish(fail=failure).returncode, 0)
+                self.assert_old_site()
+                self.assertFalse((self.private / 'content-new').exists())
+
+    def test_first_install_restores_clean_host_on_failed_admin_tls_check(self):
+        self.fresh_host()
+        result = self.initialize('admin-tls')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / 'nginx/sites/aier-blog.conf').exists())
+        self.assertFalse((self.root / 'new-user').exists())
+        self.assertFalse((self.code / 'current').is_symlink())
+        self.assertFalse(self.data.exists())
+        self.assertFalse(self.redirects.exists())
+        self.assertFalse((self.root / 'config/admin.env').exists())
+
+    def test_upgrade_rejects_a_target_whose_installed_origin_does_not_match(self):
+        result = self.run_script('install-code.sh', ['new', self.root / 'archive', 'wrong.example.org', 'desk.example.org'])
+        self.assertNotEqual(result.returncode, 0)
+        self.assert_old_site()
+        self.assertFalse((self.data / 'system-upgrade').exists())
+        self.assertEqual((self.data / 'content/post.md').read_text(), 'pending edit')
 
     def test_public_recovery_blocks_both_switch_and_upgrade(self):
         recovery = self.root / 'recovery'
@@ -269,7 +412,8 @@ else:
     def test_legacy_worker_is_drained_before_baseline_selection(self):
         self.stub('systemctl', '#!/bin/bash\nprintf "%s\n" "$*" >> "$TEST_ROOT/services.log"\nif [[ "$1" == show ]]; then if [[ ! -e "$TEST_ROOT/worker-drained" ]]; then touch "$TEST_ROOT/worker-drained"; echo active; else echo inactive; fi; fi\n')
         node = self.root / 'bin/node'
-        node.write_text(node.read_text().replace("root = pathlib.Path(os.environ['TEST_ROOT'])", "root = pathlib.Path(os.environ['TEST_ROOT'])\nassert (root / 'worker-drained').exists()\nassert 'stop aier-blog-publish.path' in (root / 'services.log').read_text()"))
+        selection = "elif sys.argv[-1].endswith('prepare-system-content.ts'):"
+        node.write_text(node.read_text().replace(selection, selection + "\n    assert (root / 'worker-drained').exists()\n    assert 'stop aier-blog-publish.path' in (root / 'services.log').read_text()"))
         result = self.upgrade()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('start aier-blog-publish.path', (self.root / 'services.log').read_text())

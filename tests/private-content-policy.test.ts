@@ -43,6 +43,9 @@ describe('private content repository policy', () => {
 
     for (const privatePath of [
       'src/content/blog/markdown-guide.md',
+      'src/content/blog/BitDP.md',
+      'dist/posts/bitdp/',
+      'dist/clips/abc041d/',
       'src/content/clips/astro.config.ts',
       'build-result.webp',
     ]) {

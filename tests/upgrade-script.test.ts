@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -26,33 +26,75 @@ class MemoryOutput extends Writable {
 }
 
 describe('upgrade CLI arguments', () => {
-  it('uses safe defaults', () => {
-    expect(parseUpgradeArgs([])).toEqual({
-      dryRun: false,
-      sshHost: 'aliyun',
-    });
+  it('does not ship a production SSH destination and rejects a live run without one', () => {
+    expect(() => parseUpgradeArgs([])).toThrow('--ssh-host');
+    expect(parseUpgradeArgs([], { env: { BLOG_SSH_HOST: 'my-box' } }).sshHost).toBe('my-box');
   });
 
   it.each([
-    [['--dry-run'], { dryRun: true, sshHost: 'aliyun' }],
-    [['-DryRun'], { dryRun: true, sshHost: 'aliyun' }],
+    [['--dry-run'], { dryRun: true, sshHost: '' }],
+    [['-DryRun'], { dryRun: true, sshHost: '' }],
     [['--ssh-host', 'example'], { dryRun: false, sshHost: 'example' }],
     [['-SshHost', 'example'], { dryRun: false, sshHost: 'example' }],
   ])('parses %j', (args, expected) => {
     expect(parseUpgradeArgs(args)).toEqual(expected);
   });
 
-  it('uses the renamed default alias for both upload and remote activation', () => {
-    const plan = createUpgradePlan(parseUpgradeArgs([]), {
-      root: '/repo/blog',
-      release: '20260918T000000Z',
-      platform: 'linux',
-    });
-    expect(plan.steps.find((step) => step.label === 'Upload upgrade archive')?.args)
-      .toEqual([plan.archivePath, `aliyun:${plan.remoteArchive}`]);
-    expect(plan.steps.find((step) => step.label === 'Activate remote release')?.args[0])
-      .toBe('aliyun');
+  it('selects a private target, keeps an explicit host independent and sends both steps there', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'deploy-profile-'));
+    try {
+      const directory = join(root, '.deploy-targets');
+      await mkdir(directory);
+      const settings = { sshHost: 'deploy@other-box', site: 'https://Blog.Example.org/', admin: 'desk.example.org' };
+      await writeFile(join(directory, 'garden.json'), JSON.stringify(settings));
+      await writeFile(join(directory, 'default.json'), '{"sshHost":"default-box"}');
+      expect(parseUpgradeArgs([], { root }).sshHost).toBe('default-box');
+      expect(parseUpgradeArgs(['--ssh-host', 'box'], { root }).sshHost).toBe('box');
+      const args = parseUpgradeArgs(['--init', '--target', 'garden'], { root });
+      expect(args).toMatchObject({ init: true, sshHost: settings.sshHost, site: 'blog.example.org', admin: settings.admin });
+      const plan = createUpgradePlan(args, { root, release: 'test-release', platform: 'linux' });
+      expect(plan.steps.at(-2)?.args).toEqual([plan.archivePath, `${settings.sshHost}:${plan.remoteArchive}`]);
+      const activation = plan.steps.at(-1)!;
+      expect(activation.args[0]).toBe(settings.sshHost);
+      const script = Buffer.from(activation.args[1]!.split(' ')[1]!, 'base64').toString();
+      expect(script).toContain('deployment/bootstrap.sh');
+      expect(script).toContain('blog.example.org');
+      expect(script).toContain('desk.example.org');
+      expect(script).not.toContain('admin:key');
+      expect(plan.steps.find(({ file }) => file === 'tar')?.args).toContain('--exclude=.deploy-targets');
+      expect(() => parseUpgradeArgs(['--init'], { root })).toThrow();
+      expect(() => parseUpgradeArgs(['--target', '../garden'], { root })).toThrow();
+      expect(() => parseUpgradeArgs(['--target', 'garden', '--ssh-host', 'other'], { root })).toThrow();
+      expect(() => parseUpgradeArgs(['--target', 'missing'], { root })).toThrow('missing');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
+
+  it('keeps init dry runs offline and supports a separate read-only host check', () => {
+    const args = ['--init', '--ssh-host', 'box', '--site', 'example.org', '--admin', 'write.example.org', '--cert-name', 'example.org-0001'];
+    const context = { root: '/repo', release: 'demo', platform: 'linux' as const };
+    const dry = createUpgradePlan(parseUpgradeArgs([...args, '--dry-run']), context);
+    expect(dry.steps.some(({ file }) => file === 'ssh' || file === 'scp')).toBe(false);
+    const check = createUpgradePlan(parseUpgradeArgs([...args, '--check-server']), context);
+    expect(check.steps.map(({ file }) => file)).toEqual(['ssh']);
+    const script = Buffer.from(check.steps[0]!.args[1]!.split(' ')[1]!, 'base64').toString();
+    expect(script).toContain('example.org-0001');
+    expect(script).not.toMatch(/^\s*(?:mkdir |useradd |.*install-code\.sh|systemctl (enable|stop|start|restart))/m);
+    expect(() => parseUpgradeArgs([...args, '--dry-run', '--check-server'])).toThrow();
+  });
+
+  it.each(['../server', 'a b', 'host:22', 'host|echo', 'box\\path', 'host;', 'root@-bad'])(
+    'rejects invalid SSH destination %s', (host) => {
+      expect(() => parseUpgradeArgs(['--ssh-host', host])).toThrow();
+    },
+  );
+
+  it.each(['https://blog.test:123', 'bad.test/path', '', 'http://unsafe.org', 'admin.test', '*.test', 'a..test', 'x.test;echo'])(
+    'rejects non-HTTPS, ambiguous or identical origins for setup: %s', (site) => {
+      expect(() => parseUpgradeArgs(['--init', '--ssh-host', 'box', '--site', site, '--admin', 'admin.test'])).toThrow();
+    },
+  );
 
   it('rejects unknown or missing options', () => {
     expect(() => parseUpgradeArgs(['--unknown'])).toThrow('Unknown option: --unknown');
@@ -83,15 +125,18 @@ describe('upgrade deployment plan', () => {
 
     expect(plan.release).toBe('20260815T120000Z');
     expect(plan.archiveName).toBe('aier-blog-code-20260815T120000Z.tar.gz');
+    // The public build already runs Astro checks. Do not repeat them for the admin or rely on a stale dist/.
+    expect(plan.steps.flatMap((step) => step.args)).not.toContain('admin:check');
+    expect(plan.steps.findIndex((step) => step.label === 'Build public site'))
+      .toBeLessThan(plan.steps.findIndex((step) => step.label === 'Run tests'));
     expect(plan.remoteArchive).toBe('/tmp/aier-blog-code-20260815T120000Z.tar.gz');
     expect(plan.steps.map((step) => step.label)).toEqual([
-      'Check public site',
       'Check admin application',
-      'Run tests',
       'Build admin client',
       'Compile internal renderer',
       'Validate content',
       'Build public site',
+      'Run tests',
       'Create upgrade archive',
       'Upload upgrade archive',
       'Activate remote release',
@@ -150,7 +195,7 @@ describe('upgrade deployment plan', () => {
 
     expect(plan.steps.at(0)).toMatchObject({
       file: 'C:\\Node\\node.exe',
-      args: ['C:\\Node\\node_modules\\npm\\bin\\npm-cli.js', 'run', 'check'],
+      args: ['C:\\Node\\node_modules\\npm\\bin\\npm-cli.js', 'run', 'admin:types'],
     });
     expect(plan.steps.at(-1)?.label).toBe('Create upgrade archive');
     expect(plan.steps.at(-1)?.file).toBe('tar.exe');
@@ -181,13 +226,12 @@ describe('upgrade orchestration', () => {
     );
 
     expect(calls).toEqual([
-      'Check public site',
       'Check admin application',
-      'Run tests',
       'Build admin client',
       'Compile internal renderer',
       'Validate content',
       'Build public site',
+      'Run tests',
       'Create upgrade archive',
       'Upload upgrade archive',
       'Activate remote release',
@@ -234,9 +278,9 @@ describe('upgrade orchestration', () => {
       clear: () => events.push('progress:clear'),
     };
     const failure = new CommandFailure(
-      'Check public site',
+      'Check admin application',
       'npm',
-      ['run', 'check'],
+      ['run', 'admin:types'],
       2,
       'useful diagnostic',
       join(root, 'failure.log'),
@@ -259,15 +303,15 @@ describe('upgrade orchestration', () => {
       },
     )).rejects.toBe(failure);
 
-    events.push('error:Check public site');
+    events.push('error:Check admin application');
     expect(events).toEqual([
-      'progress:start:Check public site',
-      'command:Check public site',
+      'progress:start:Check admin application',
+      'command:Check admin application',
       'progress:clear',
-      'error:Check public site',
+      'error:Check admin application',
     ]);
     expect(output.value).toContain('Upgrade failed');
-    expect(output.value).toContain('Step: Check public site');
+    expect(output.value).toContain('Step: Check admin application');
     expect(output.value).toContain('Exit code: 2');
     expect(output.value).toContain('useful diagnostic');
     expect(output.value.match(/Upgrade failed/g)).toHaveLength(1);

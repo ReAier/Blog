@@ -1,6 +1,6 @@
 import { cp, lstat, mkdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
-import { hashContentTree } from './snapshot';
+import { contentFiles, hashContentTree } from './snapshot';
 
 const initializationMessage = '缺少可验证的已发布内容基线。请先审核服务器内容并在后台完成一次发布，再重新运行 npm run upgrade；不会自动上线未发布修改。';
 
@@ -9,7 +9,29 @@ export async function prepareSystemContent(options: {
   snapshotsRoot: string;
   editingRoot: string;
   destination: string;
+  initializeEmpty?: boolean;
 }): Promise<string> {
+  if (options.initializeEmpty) {
+    // A missing or broken baseline on an existing server is never an invitation to reset it.
+    for (const path of [options.liveRelease, options.snapshotsRoot]) {
+      try {
+        await lstat(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
+      }
+      throw new Error('已有公开版本或私有快照，不能初始化空站。');
+    }
+    if (!(await lstat(options.editingRoot)).isDirectory() || (await contentFiles(options.editingRoot)).length) {
+      throw new Error('编辑区不是空目录，无法执行首次安装。');
+    }
+    const destination = resolve(options.destination);
+    await mkdir(dirname(destination), { recursive: true });
+    await mkdir(destination, { mode: 0o700 });
+    for (const name of ['blog', 'clips', 'images']) await mkdir(resolve(destination, name));
+    return hashContentTree(destination);
+  }
+
   let release: string;
   let expectedHash: string;
   try {

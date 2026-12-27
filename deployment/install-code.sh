@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ $# -ne 2 ]]; then
-  echo "usage: $0 <release-id> <uploaded-archive>" >&2
+if [[ $# != 2 && $# != 4 && ! ( $# == 5 && "${5:-}" == --init ) ]]; then
+  echo "usage: $0 <release-id> <uploaded-archive> [public-host admin-host [--init]]" >&2
   exit 64
 fi
 [[ "$1" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || exit 65
@@ -22,6 +22,15 @@ ARCHIVE="$2"
 CODE_ROOT=/opt/aier-blog
 NEW="$CODE_ROOT/releases/$RELEASE_ID"
 CURRENT="$CODE_ROOT/current"
+FIRST_INSTALL=0
+if [[ "${5:-}" == --init ]]; then
+  [[ ! -e "$CURRENT" && ! -L "$CURRENT" && ! -e /var/www/aier-blog/current && ! -L /var/www/aier-blog/current ]] \
+    || { echo 'Initialization requires an empty server.' >&2; exit 65; }
+  FIRST_INSTALL=1
+elif [[ ! -L "$CURRENT" || ! -d "$CURRENT" ]]; then
+  echo 'No current system. Use deploy:init for a new machine.' >&2
+  exit 65
+fi
 CONTENT_ROOT=/var/lib/aier-blog/content
 CONTENT_BACKUP="$NEW/.content-before-migration"
 CONTENT_BACKUP_READY=0
@@ -80,8 +89,10 @@ rollback_code() {
     exit 78
   fi
   rm -f -- "$MAINTENANCE"
-  flock -u 9
-  if [[ "$PUBLISH_PATH_PAUSED" == 1 ]]; then systemctl start aier-blog-publish.path; fi
+  if [[ "$FIRST_INSTALL" == 0 ]]; then
+    flock -u 9
+    if [[ "$PUBLISH_PATH_PAUSED" == 1 ]]; then systemctl start aier-blog-publish.path; fi
+  fi
   exit "$status"
 }
 trap rollback_code ERR
@@ -89,6 +100,14 @@ trap 'false' INT TERM
 
 cd "$NEW"
 npm ci
+node --import tsx admin/cli/deployment-origins.ts
+BLOG_SITE_ORIGIN="$(cat .site-origin)"
+ADMIN_PUBLIC_ORIGIN="$(cat .admin-origin)"
+if [[ -n "${3:-}" && ( "$BLOG_SITE_ORIGIN" != "https://$3" || "$ADMIN_PUBLIC_ORIGIN" != "https://$4" ) ]]; then
+  echo 'Destination domains do not match the installed site. Check the selected target.' >&2
+  exit 65
+fi
+export BLOG_SITE_ORIGIN ADMIN_PUBLIC_ORIGIN
 npm run admin:build
 npm run renderer:build
 chown -R root:root -- "$NEW/renderer"
@@ -108,7 +127,11 @@ for attempt in {1..180}; do
   sleep 1
 done
 [[ "$WORKER_IDLE" == 1 ]] || { echo 'Publish worker did not drain; retry after it finishes.' >&2; false; }
-node --import tsx admin/cli/prepare-system-content.ts
+if [[ "$FIRST_INSTALL" == 1 ]]; then
+  node --import tsx admin/cli/prepare-system-content.ts --empty
+else
+  node --import tsx admin/cli/prepare-system-content.ts
+fi
 printf '%s\n' "$RELEASE_ID" > "$NEW/.code-release"
 chmod 0700 "$NEW/src/content"
 BLOG_CONTENT_ROOT="$NEW/src/content" npm run admin:validate-content
@@ -124,6 +147,7 @@ install -d -o aier-blog -g aier-blog -m 0700 -- "$SYSTEM_RENDER_JOB/work"
 sudo -u aier-blog -- env \
   HOME=/var/lib/aier-blog \
   BLOG_CONTENT_ROOT="$SYSTEM_RENDER_JOB/content" \
+  BLOG_SITE_ORIGIN="$BLOG_SITE_ORIGIN" \
   BLOG_SYSTEM_RENDER_JOB="$SYSTEM_RENDER_JOB/work" \
   BLOG_SYSTEM_EXPECTED_HASH="$(cat .published-content-hash)" \
   node --import tsx admin/cli/render-system-content.ts

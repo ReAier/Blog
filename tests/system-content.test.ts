@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareSystemContent } from '../admin/server/publish/system-content';
@@ -24,6 +24,32 @@ async function fixture() {
 }
 
 describe('system upgrade content selection', () => {
+  it('creates only an empty published tree for an explicit fresh installation', async () => {
+    const f = await fixture();
+    await rm(f.liveRelease, { recursive: true });
+    await rm(join(f.editingRoot, 'post.md'));
+    await expect(prepareSystemContent(f)).rejects.toThrow(/后台.*发布/);
+    const hash = await prepareSystemContent({ ...f, initializeEmpty: true });
+    expect(hash).toBe(await hashContentTree(f.editingRoot));
+    expect((await readdir(f.destination)).sort()).toEqual(['blog', 'clips', 'images']);
+  });
+
+  it('protects existing releases, editor data, private snapshots and unpacked content from initialization', async () => {
+    const f = await fixture();
+    const run = () => prepareSystemContent({ ...f, initializeEmpty: true });
+    await expect(run()).rejects.toThrow();
+    await rm(f.liveRelease, { recursive: true });
+    await expect(run()).rejects.toThrow();
+    expect(await readFile(join(f.editingRoot, 'post.md'), 'utf8')).toBe('published');
+    await rm(join(f.editingRoot, 'post.md'));
+    await mkdir(f.snapshotsRoot);
+    await expect(run()).rejects.toThrow();
+    await rm(f.snapshotsRoot, { recursive: true });
+    await mkdir(f.destination, { recursive: true });
+    await writeFile(join(f.destination, 'local.md'), 'private');
+    await expect(run()).rejects.toThrow();
+  });
+
   it('uses the published private snapshot, never pending editor changes', async () => {
     const f = await fixture();
     await mkdir(join(f.snapshotsRoot, 'release-1'), { recursive: true });

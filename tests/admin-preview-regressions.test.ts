@@ -189,12 +189,19 @@ describe('deployment warning policy', () => {
       args: ['D:/NodeJs/node_modules/npm/bin/npm-cli.js', 'run', 'build'],
     });
   });
-  it('uses aligned environments instead of top-level display-math line breaks', async () => {
-    const article = await read('src/content/blog/BitDP.md');
-
-    expect(article).toContain('\\begin{aligned}');
-    expect(article).not.toContain('\\right\\}\\\\\nscore_T=');
-    expect(article).not.toContain('F_S=\\max_{T\\subseteq \\overline{S}} f_T\\\\');
+  it('renders aligned display math without exposing raw line breaks or a KaTeX error', async () => {
+    const { createPublicMarkdownProcessor } = await import('../src/lib/markdown-pipeline');
+    const processor = await createPublicMarkdownProcessor('unused');
+    const math = String.raw`$$
+\begin{aligned}
+x &= 2 \\
+y &= x + 1
+\end{aligned}
+$$`;
+    const { code } = await processor.render(math);
+    expect(code).toContain('class="katex-display"');
+    expect(code).toContain('<mtable');
+    expect(code).not.toContain('katex-error');
   });
 });
 

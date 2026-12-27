@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { createPublicMarkdownProcessor } from '../src/lib/markdown-pipeline';
+import { highlightClipCode } from '../src/lib/clip-highlight';
 
 const root = new URL('../', import.meta.url);
 const read = (path: string) => readFile(new URL(path, root), 'utf8');
@@ -30,8 +32,10 @@ describe('theme contrast', () => {
   });
 
   it('builds dual-theme token variables for articles and clip pages', async () => {
-    const article = await read('dist/posts/bitdp/index.html');
-    const clip = await read('dist/clips/abc041d/index.html');
+    const source = 'const temperature = 20;';
+    const processor = await createPublicMarkdownProcessor('unused');
+    const article = (await processor.render(['```ts', source, '```'].join('\n'))).code;
+    const clip = await highlightClipCode(source, 'ts');
 
     for (const html of [article, clip]) {
       expect(html).toContain('--shiki-light');

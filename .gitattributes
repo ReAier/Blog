@@ -1,1 +1,4 @@
 *.sh text eol=lf
+deployment/*.conf text eol=lf
+deployment/*.service text eol=lf
+deployment/*.path text eol=lf

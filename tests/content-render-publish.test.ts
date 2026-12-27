@@ -5,11 +5,15 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { applyIndependentAssetMigration } from '../admin/cli/migrate-independent-assets';
+import { SITE } from '../src/config';
+import { archive, posts, tags } from '../src/copy';
 import { buildServer } from '../admin/server/app';
 import { createAdminConfig } from '../admin/server/config';
 import * as publishedBaseline from '../admin/server/publish/baseline';
 import { materializeRelease } from '../admin/server/publish/materialize';
-import { createContentSnapshot } from '../admin/server/publish/snapshot';
+import { createContentSnapshot, hashContentTree } from '../admin/server/publish/snapshot';
+import { prepareSystemContent } from '../admin/server/publish/system-content';
 import { runCommand, runNpmCommand, validateContentSnapshot } from '../admin/server/publish/runner';
 import { parse, serialize, type DefaultTreeAdapterTypes } from 'parse5';
 import { createRendererFixture, fixtureImage, writeFixturePost } from './fixtures/renderer';
@@ -25,6 +29,35 @@ beforeAll(async () => {
 afterAll(async () => { if (temp) await rm(temp, { recursive: true, force: true, maxRetries: 3 }); });
 
 describe('content-only publish', () => {
+  it('renders an empty first release with the selected site, copy and a reusable content hash', async () => {
+    const root = resolve(temp, 'first-install');
+    const editingRoot = resolve(root, 'editor');
+    const contentRoot = resolve(root, 'system/src/content');
+    const outputRoot = resolve(root, 'dist');
+    await mkdir(editingRoot, { recursive: true });
+    await prepareSystemContent({
+      initializeEmpty: true, editingRoot, destination: contentRoot,
+      liveRelease: resolve(root, 'current'), snapshotsRoot: resolve(root, 'snapshots'),
+    });
+    await applyIndependentAssetMigration({ contentRoot, backupRoot: resolve(root, 'backup') });
+    const { manifest } = await materializeRelease({ projectRoot, codeRelease, contentRoot, outputRoot, mode: 'all' });
+    expect(manifest.contentHash).toBe(await hashContentTree(contentRoot));
+    const read = (file: string) => readFile(resolve(outputRoot, file), 'utf8');
+    expect(await read('index.html')).toContain(`href="${SITE.url}/"`);
+    expect(await readdir(resolve(outputRoot, 'posts'))).toEqual(['index.html']);
+    const listing = await read('posts/index.html');
+    expect(listing).not.toContain('data-post-search');
+    const text = (node: DefaultTreeAdapterTypes.Node): string =>
+      'value' in node ? node.value : 'childNodes' in node ? node.childNodes.map(text).join('') : '';
+    expect(text(parse(listing))).toContain(posts.empty);
+    expect(text(parse(await read('tags/index.html')))).toContain(tags.empty);
+    expect(text(parse(await read('archive/index.html')))).toContain(archive.empty);
+    expect(await read('robots.txt')).toContain(`Sitemap: ${SITE.url}/sitemap-index.xml`);
+    expect(await read('sitemap-0.xml')).toContain(`<loc>${SITE.url}/</loc>`);
+    expect(await read('rss.xml')).toContain(SITE.url);
+    expect(await read('rss.xml')).not.toContain('<item>');
+  }, 30_000);
+
   it('copies only content, then renders and verifies complete static output without running a build', async () => {
     const contentRoot = resolve(temp, 'workspace-input');
     await createRendererFixture(contentRoot, 'first');
@@ -35,7 +68,7 @@ describe('content-only publish', () => {
     const outputRoot = resolve(snapshot.workspace, 'dist');
     const result = await materializeRelease({ projectRoot, codeRelease, contentRoot: resolve(snapshot.workspace, 'src/content'), outputRoot, mode: 'all' });
     expect(result.mode).toBe('all');
-    for (const file of ['index.html', '404.html', 'posts/first/index.html', 'tags/开发/index.html', 'about/index.html', 'rss.xml', 'clips/example/index.html', 'clips/example.txt', 'sitemap-index.xml', 'sitemap-0.xml', 'media/fixture-0123456789ab.webp']) {
+    for (const file of ['index.html', '404.html', 'posts/first/index.html', 'tags/开发/index.html', 'about/index.html', 'rss.xml', 'clips/example/index.html', 'clips/example.txt', 'robots.txt', 'sitemap-index.xml', 'sitemap-0.xml', 'media/fixture-0123456789ab.webp']) {
       expect((await readFile(resolve(outputRoot, file))).length, file).toBeGreaterThan(0);
     }
     expect(await readFile(resolve(outputRoot, 'sitemap-0.xml'), 'utf8')).not.toMatch(/secret-draft|\/clips\//);
@@ -52,15 +85,16 @@ describe('content-only publish', () => {
     vi.stubEnv('BLOG_PUBLISH_REQUEST_ROOT', undefined);
     vi.stubEnv('BLOG_PUBLISH_HELPER', undefined);
     const baselineLookup = vi.spyOn(publishedBaseline, 'readPublishedBaseline');
+    const config = createAdminConfig({ projectRoot, dataRoot, contentRoot, secureCookies: false });
     const app = await buildServer({
-      config: createAdminConfig({ projectRoot, dataRoot, contentRoot, secureCookies: false }),
+      config,
       database,
       authOverride: async () => ({ adminId: 1, username: 'owner', csrfToken: 'csrf' }),
     });
     try {
       const publish = async () => {
         const response = await app.inject({ method: 'POST', url: '/api/publish',
-          headers: { origin: 'https://admin.blog.reaier.top', 'x-csrf-token': 'csrf' } });
+          headers: { origin: config.publicOrigin, 'x-csrf-token': 'csrf' } });
         expect(response.statusCode).toBe(202);
         const id = response.json().id;
         const deadline = Date.now() + 20_000;

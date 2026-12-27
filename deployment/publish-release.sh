@@ -24,7 +24,6 @@ SUMMARIES_ROOT=/var/lib/aier-blog-public-summaries
 RECOVERY=/var/lib/aier-blog-publish-recovery
 [[ ! -e "$RECOVERY" ]] || { echo 'Unfinished public release recovery; inspect before publishing.' >&2; exit 78; }
 REDIRECT_TARGET=/etc/nginx/snippets/aier-blog-redirects.conf
-HEALTH_URL=https://blog.reaier.top/
 
 [[ "$CONTENT_HASH" =~ ^[a-f0-9]{64}$ ]] || { echo 'invalid content hash' >&2; exit 65; }
 [[ "$RELEASE_ID" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || { echo 'invalid release id' >&2; exit 65; }
@@ -37,6 +36,10 @@ esac
 WORKSPACE="$(dirname -- "$DIST")"
 [[ "$REDIRECTS" == "$WORKSPACE/.deploy-redirects.conf" ]] || { echo 'redirect path does not match workspace' >&2; exit 65; }
 CODE_ROOT="$(realpath -e /opt/aier-blog/current)"
+# Use only root-installed configuration, never a hostname from a content request.
+SITE_ORIGIN="$(cat "$CODE_ROOT/.site-origin")"
+ADMIN_ORIGIN="$(cat "$CODE_ROOT/.admin-origin")"
+[[ "$SITE_ORIGIN" =~ ^https://[a-z0-9.-]+$ && "$ADMIN_ORIGIN" =~ ^https://[a-z0-9.-]+$ ]] || exit 65
 CODE_RELEASE="$(cat "$WORKSPACE/.code-release")"
 [[ "$CODE_RELEASE" == "$(basename -- "$CODE_ROOT")" ]] || { echo 'stale system version; retry publishing with the current system' >&2; exit 75; }
 SOURCE="$(realpath -e -- "$WORKSPACE/src/content")"
@@ -197,10 +200,28 @@ mv -Tf -- "$NEXT_LINK" "$CURRENT_LINK"
 nginx -t
 systemctl reload nginx
 HEALTH_STARTED="$(monotonic_ms)"
-HEALTH_STATUS=0
-curl -fsS --max-time 15 --resolve blog.reaier.top:443:127.0.0.1 "$HEALTH_URL" >/dev/null || HEALTH_STATUS=$?
+check_response() {
+  local origin="$1" path="$2" output="$3" status
+  status="$(curl -fsS --max-time 15 --noproxy '*' --resolve "${origin#https://}:443:127.0.0.1" \
+    --output "$output" --write-out '%{http_code}' "$origin$path")" || return 1
+  [[ "$status" == 200 ]] || { echo "Unexpected HTTP $status from $origin$path" >&2; return 1; }
+}
+check_response "$SITE_ORIGIN" / "$RECOVERY/index.html"
+cmp -s "$DESTINATION/index.html" "$RECOVERY/index.html" || { echo 'Nginx did not serve the candidate homepage.' >&2; false; }
+if [[ "$CONTENT_JOB" == 0 ]]; then
+  check_response "$ADMIN_ORIGIN" /api/health "$RECOVERY/health.json"
+  python3 - "$RECOVERY/health.json" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as source:
+        if json.load(source).get("ok") is True:
+            sys.exit(0)
+except (AttributeError, OSError, ValueError):
+    pass
+sys.exit("Nginx did not return a healthy admin response.")
+PY
+fi
 printf 'release-health-ms=%s\n' "$(( $(monotonic_ms) - HEALTH_STARTED ))"
-[[ "$HEALTH_STATUS" == 0 ]]
 
 trap - ERR INT TERM
 rm -rf -- "$RECOVERY" || true

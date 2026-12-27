@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 describe('deployment shell safety', () => {
   it('keeps deployment shell scripts in Unix-compatible UTF-8 format', async () => {
     for (const path of [
+      'deployment/check-host.sh',
+      'deployment/bootstrap.sh',
       'deployment/install-code.sh',
       'deployment/publish-worker.sh',
       'deployment/publish-release.sh',
@@ -18,6 +20,7 @@ describe('deployment shell safety', () => {
       scripts: Record<string, string>;
     };
     expect(packageJson.scripts.upgrade).toBe('tsx scripts/upgrade.ts');
+    expect(packageJson.scripts['deploy:init']).toBe('tsx scripts/upgrade.ts --init');
     expect(packageJson.scripts).not.toHaveProperty('deploy');
     expect(packageJson.scripts.test).toBe('vitest --configLoader runner');
   });
@@ -101,6 +104,44 @@ describe('deployment shell safety', () => {
     expect(config).toMatch(/vite:\s*\{\s*cacheDir:\s*['"]\.astro\/vite['"]/);
     expect(config).not.toContain('node_modules/.astro');
     expect(config).not.toContain('node_modules/.vite');
+  });
+});
+
+describe('first install contract', () => {
+  it('does not embed a personal destination in reusable deployment assets', async () => {
+    for (const file of [
+      'scripts/upgrade.ts', 'scripts/deployment-target.ts', 'deployment/aier-blog-admin.service',
+      'deployment/publish-release.sh', 'deployment/nginx-admin.conf', 'deployment/nginx-site.conf',
+    ]) {
+      expect(await readFile(file, 'utf8'), file).not.toMatch(/reaier\.top|aliyun/);
+    }
+  });
+
+  it('keeps an empty initialization explicit and leaves account creation to the owner', async () => {
+    const script = await readFile('deployment/bootstrap.sh', 'utf8');
+    expect(script).toContain('check-host.sh');
+    expect(script).toContain('install-code.sh');
+    expect(script).toContain('--init');
+    expect(script).not.toMatch(/admin:key|ADMIN_MASTER_KEY/);
+    const install = await readFile('deployment/install-code.sh', 'utf8');
+    expect(install).toContain('BLOG_SITE_ORIGIN');
+    expect(install).toContain('--empty');
+    expect(install).toContain('prepare-system-content.ts');
+  });
+
+  it('installs both HTTPS hosts and keeps private markers outside HTTP responses', async () => {
+    const site = await readFile('deployment/nginx-site.conf', 'utf8');
+    expect(site).toContain('root /var/www/aier-blog/current;');
+    expect(site).toContain('include /etc/nginx/snippets/aier-blog-redirects.conf;');
+    expect(site).toContain('location ~ /\\.');
+    expect(site).toContain('try_files $uri $uri/ =404');
+    const admin = await readFile('deployment/nginx-admin.conf', 'utf8');
+    expect(admin).toContain('proxy_pass http://127.0.0.1:4310');
+    expect(admin).toContain('proxy_buffering off;');
+    for (const template of [site, admin]) {
+      expect(template).toContain('ssl_certificate_key');
+      expect(template).toContain('server_name __HOST__');
+    }
   });
 });
 

@@ -10,6 +10,7 @@
     "admin/client/dist",
     ".admin-data",
     ".deploy",
+    ".dev.*",
     "src/content/clips/**"
   ]
 }

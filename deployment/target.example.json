@@ -1,0 +1,5 @@
+{
+  "sshHost": "my-blog-box",
+  "site": "notes.example.org",
+  "admin": "edit.example.org"
+}

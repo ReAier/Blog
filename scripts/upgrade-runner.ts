@@ -34,6 +34,7 @@ export interface RunCommandOptions {
   file: string;
   args: readonly string[];
   cwd: string;
+  env?: NodeJS.ProcessEnv;
   logDirectory: string;
   tailLimit?: number;
   output?: OutputStream;
@@ -82,6 +83,7 @@ export async function runCommand(options: RunCommandOptions): Promise<void> {
     try {
       child = spawn(options.file, [...options.args], {
         cwd: options.cwd,
+        env: options.env ? { ...process.env, ...options.env } : process.env,
         shell: false,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
