@@ -130,9 +130,11 @@ Always exercise the local workflow first:
 npm run upgrade -- --dry-run
 ```
 
-A formal `npm run upgrade` creates a source archive, installs locked dependencies, builds the React admin, performs required persistent-content migrations and validation, atomically switches `/opt/aier-blog/current`, and restarts the admin service. It never builds or switches `/var/www/aier-blog/current`; the previous public site remains active if the code upgrade succeeds or fails.
+A formal `npm run upgrade` creates a source archive, installs locked dependencies, builds the React admin and the internal Astro Node renderer, performs required persistent-content migrations and validation, atomically switches `/opt/aier-blog/current`, and restarts the admin service. It also renders and switches `/var/www/aier-blog/current` using only the last successfully published content snapshot. Pending editor changes are never included. A legacy installation can initialize its snapshot only when editor content exactly matches the live content hash; otherwise review and publish from the existing admin first.
 
-After the upgrade is healthy, sign in to the management UI and start a publish job from **Publish**. Only that backend pipeline creates the Astro build and asks the restricted root-owned publish worker to switch the public release.
+No additional admin publish is needed after a system upgrade. Use **Publish** only for new article, image, clip and redirect changes. Successful switches retain root-only content snapshots outside the web root at `/var/lib/aier-blog-published/<public-release>/`; include these in private backups. The installer updates the fixed helpers automatically, shares `/run/lock/aier-blog-deployment.lock` with content switching, and rejects stale builds. Admin writes return 503 during upgrade. Failure restores the public release/redirects, code, helpers and migrated editor content. See the deployment guide for recovery after process termination and first-time migration.
+
+The Publish page shows the effective mode, output counts, fallback reason, and stage durations. Normal jobs use the sealed renderer without launching Astro, Vite, or npm. `BLOG_CONTENT_PUBLISH_MODE` is a server-side setting: `render-delta` is the default, with `render-all` and `legacy-build` available as explicit overrides. The first publish, or one with a missing, incompatible, or damaged baseline, falls back to a full **render**, not a rebuild. The Markdown pipeline preserves inert inline HTML and rejects active or unsupported HTML instead of silently rewriting articles.
 
 ## Operations
 

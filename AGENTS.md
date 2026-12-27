@@ -28,4 +28,4 @@ Recent history follows Conventional Commit-style subjects such as `feat: add ICP
 
 ## Security & Configuration Tips
 
-Do not commit `.env*`, logs, deployment archives, credentials, or server details. Treat `npm run upgrade` as a production system operation; use `--dry-run` first and verify the intended SSH target and generated archive. Public content releases must be started from the admin publish page.
+Do not commit `.env*`, logs, deployment archives, credentials, or server details. Treat `npm run upgrade` as a production system operation; use `--dry-run` first and verify the intended SSH target and generated archive. New public content releases must be started from the admin publish page. Frontend and admin system changes use `npm run upgrade`, which rebuilds the public site from the last successfully published private content snapshot, never pending editor changes. Linux deployment transaction tests can be run with `python3 tests/deployment-transactions.py` (isolated temporary roots; no production access).

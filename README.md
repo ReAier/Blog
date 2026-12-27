@@ -13,7 +13,7 @@
 - `callout`、`reference`、`clip` 三种自定义 Markdown 围栏。
 - 独立代码剪切板页面和原始文本下载。
 - 深浅主题、五种强调色、移动端适配和减少动态效果支持。
-- 跨平台 Node.js + SSH 原子升级博客与后台系统，公开版本统一由管理后台发布。
+- 跨平台 Node.js + SSH 升级前后台系统；文章类内容由管理后台独立发布。
 - 提供使用独立 Bearer Token、Scope、revision 并发控制和 OpenAPI 3.1 的受限 AI REST API。
 - Vitest 覆盖内容工具、Markdown 扩展、UI 契约、动效策略和生产构建产物。
 
@@ -51,6 +51,7 @@ npm run dev
 | `npm test -- --run` | 单次运行全部 Vitest 测试 |
 | `npm test` | 以监听模式运行测试 |
 | `npm run build` | 校验并生成生产站点到 `dist/` |
+| `npm run renderer:build` | 本地编译并校验系统内用渲染器产物 |
 | `npm run preview` | 本地预览 `dist/` 生产构建 |
 | `npm run admin:build` | 构建 React 管理后台 |
 | `npm run admin:server` | 启动 Fastify 管理服务 |
@@ -58,7 +59,7 @@ npm run dev
 | `npm run admin:key -- list` | 列出当前数据目录中的后台 Key 元数据 |
 | `npm run admin:key -- revoke --id <key-id>` | 吊销指定后台 Key |
 | `npm run upgrade -- --dry-run` | 演练 SSH 系统升级流程，不上传或切换代码版本 |
-| `npm run upgrade` | 升级博客代码与后台系统，不切换公开静态版本 |
+| `npm run upgrade` | 更新前后台系统，并用已发布内容重建前台，不发布待审编辑 |
 
 升级命令会在交互式终端显示单行进度条，在 CI 或重定向日志中每个阶段只显示一行。各子命令的正常输出会被隐藏；如果失败，进度显示会先结束，然后在最后统一输出失败阶段、退出码、诊断日志尾部和完整日志路径。Windows、macOS 和 Linux 使用相同命令。
 
@@ -193,7 +194,7 @@ npm run build
 npm test -- --run
 ```
 
-当前生产环境将系统升级与公开发布分离：跨平台 Node.js + SSH 只升级博客代码和管理后台，公开静态版本由后台发布台构建并原子切换。项目也可以部署到 Nginx、Cloudflare Pages、Netlify 等普通静态托管环境。完整前置条件、演练、回滚和通用托管步骤见[部署与运维](docs/deployment.md)。
+当前生产环境将系统升级与内容发布分离：`npm run upgrade` 更新前后台系统，并使用最近成功发布的私有内容快照重建和切换前台；后台发布台仅发布文章、图片、代码剪切板及重定向变更。首次升级没有快照时，仅允许用与线上内容哈希完全相同的服务器内容建立基线，否则需先审核并在后台发布。项目也可以部署到 Nginx、Cloudflare Pages、Netlify 等普通静态托管环境。完整前置条件、演练、回滚和通用托管步骤见[部署与运维](docs/deployment.md)。
 
 ## 文档导航
 
@@ -218,3 +219,5 @@ npm test -- --run
 - 不在文章、clip、日志、文档或 Git 历史中提交凭据与敏感信息。
 
 更完整的 AI 维护约束、变更地图和测试选择见[维护与测试指南](docs/maintenance.md)。
+
+后台发布默认增量渲染，复用未变化且校验通过的公开文件。首次发布或基线不可用时自动全量渲染；两种模式都不重新编译前后台系统。显式回退和恢复说明见 [部署文档](docs/deployment.md#后台公开发布流程)。
