@@ -23,7 +23,7 @@ async function fixture() {
     repository: createContentRepository({ root: contentRoot }),
     authOverride: async () => ({ adminId: 1, username: 'owner', csrfToken: 'csrf' }),
   });
-  return { app, database, contentRoot };
+  return { app, database, contentRoot, root };
 }
 
 function multipartMarkdown(fileName: string, markdown: string) {
@@ -42,6 +42,23 @@ function multipartMarkdown(fileName: string, markdown: string) {
   };
 }
 describe('admin API', () => {
+  it('blocks browser and machine writes during upgrades while keeping health available', async () => {
+    const { app, database, root } = await fixture();
+    try {
+      await writeFile(join(root, 'system-upgrade'), '');
+      for (const url of ['/api/publish', '/api/v1/posts', '/api/auth/login']) {
+        const response = await app.inject({ method: 'POST', url, payload: {} });
+        expect(response.statusCode).toBe(503);
+        expect(response.json().code).toBe('SYSTEM_UPGRADING');
+      }
+      expect((await app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
+      await rm(join(root, 'system-upgrade'));
+      expect((await app.inject({ method: 'POST', url: '/api/publish' })).statusCode).toBe(403);
+    } finally {
+      await app.close(); database.close();
+    }
+  });
+
   it('has no registration endpoint and applies security headers', async () => {
     const { app, database } = await fixture();
     const register = await app.inject({ method: 'POST', url: '/api/auth/register' });

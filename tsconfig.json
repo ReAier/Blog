@@ -6,8 +6,10 @@
   ],
   "exclude": [
     "dist",
+    "renderer/dist",
     "admin/client/dist",
     ".admin-data",
+    ".deploy",
     "src/content/clips/**"
   ]
 }

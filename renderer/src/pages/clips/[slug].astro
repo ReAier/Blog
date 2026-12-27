@@ -1,0 +1,7 @@
+---
+import View from '../../../../src/views/Clip.astro';
+import { getClips } from '../../content';
+const clip = getClips().find((item) => item.slug === Astro.params.slug);
+if (!clip) return new Response(null, { status: 404 });
+---
+<View clip={clip} />

@@ -133,6 +133,16 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Fas
     bodyLimit: 6 * 1024 * 1024,
   });
 
+  // Prevent new edits between admin health verification and the final public switch.
+  app.addHook('onRequest', async (request, reply) => {
+    if (!safeMethods.has(request.method) && await fileExists(resolve(config.dataRoot, 'system-upgrade'))) {
+      return reply.code(503).header('retry-after', '30').send({
+        code: 'SYSTEM_UPGRADING',
+        message: '系统升级中，暂时无法修改或发布内容，请稍后重试。',
+      });
+    }
+  });
+
   await app.register(cookie);
   await app.register(multipart, {
     limits: {

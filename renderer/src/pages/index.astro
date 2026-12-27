@@ -1,0 +1,6 @@
+---
+import View from '../../../src/views/Home.astro';
+import { getPosts } from '../content';
+const posts = await getPosts();
+---
+<View posts={posts} />

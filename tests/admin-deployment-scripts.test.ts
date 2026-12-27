@@ -46,7 +46,7 @@ describe('deployment shell safety', () => {
   it('migrates persistent server content before validating it', async () => {
     const script = await readFile('deployment/install-code.sh', 'utf8');
     const migration = script.indexOf('admin:migrate-independent-assets');
-    const validation = script.indexOf('admin:validate-content');
+    const validation = script.indexOf('BLOG_CONTENT_ROOT="$CONTENT_ROOT" npm run admin:validate-content');
     expect(migration).toBeGreaterThan(-1);
     expect(validation).toBeGreaterThan(migration);
     expect(script).toContain('BLOG_ADMIN_DATA_ROOT=/var/lib/aier-blog');
@@ -68,12 +68,16 @@ describe('deployment shell safety', () => {
     expect(fileMode).toBeGreaterThan(directoryMode);
     expect(switchLink).toBeGreaterThan(fileMode);
   });
-  it('leaves public release construction and switching to the admin publish worker', async () => {
+  it('upgrades both applications using only previously published content', async () => {
     const installer = await readFile('deployment/install-code.sh', 'utf8');
     const worker = await readFile('deployment/publish-worker.sh', 'utf8');
-    expect(installer).not.toContain('npm run build');
+    expect(installer).toContain('npm run renderer:build');
+    expect(installer).toContain('node --import tsx admin/cli/render-system-content.ts');
+    expect(installer).toContain('BLOG_CONTENT_ROOT="$SYSTEM_RENDER_JOB/content"');
+    expect(installer).toContain('admin/cli/prepare-system-content.ts');
+    expect(installer).toContain('BLOG_CONTENT_ROOT="$NEW/src/content"');
     expect(installer).not.toContain('admin:content-hash');
-    expect(installer).not.toContain('aier-blog-publish-release');
+    expect(installer).toContain('deployment/publish-release.sh');
     expect(worker).toContain('SWITCH_HELPER=/usr/local/sbin/aier-blog-publish-release');
   });
 
@@ -98,4 +102,49 @@ describe('deployment shell safety', () => {
     expect(config).not.toContain('node_modules/.astro');
     expect(config).not.toContain('node_modules/.vite');
   });
+});
+
+
+describe('content and system release safety', () => {
+  it('shares a root deployment lock and rejects stale content builds', async () => {
+    const installer = await readFile('deployment/install-code.sh', 'utf8');
+    const helper = await readFile('deployment/publish-release.sh', 'utf8');
+    for (const script of [installer, helper]) {
+      expect(script).toContain('/run/lock/aier-blog-deployment.lock');
+      expect(script).toContain('flock -n');
+      expect(script).toContain('/proc/$$/fd/9');
+      expect(script).toContain('BASH_SUBSHELL > 0');
+    }
+    expect(helper).toContain('.code-release');
+    expect(helper).toContain('stale system version');
+  });
+  it('retains source snapshots outside the public web root and verifies their hash', async () => {
+    const helper = await readFile('deployment/publish-release.sh', 'utf8');
+    expect(helper).toContain('SNAPSHOTS_ROOT=/var/lib/aier-blog-published');
+    expect(helper).toContain('admin/cli/content-hash.ts');
+    expect(helper).toContain('snapshot hash mismatch');
+    expect(helper).toContain('chmod 0700');
+  });
+  it('checks admin health before switching the public site and upgrades fixed helpers', async () => {
+    const installer = await readFile('deployment/install-code.sh', 'utf8');
+    expect(installer.indexOf('[[ "$ADMIN_HEALTHY" == 1 ]]')).toBeLessThan(installer.indexOf('bash deployment/publish-release.sh'));
+    expect(installer).toContain('/usr/local/sbin/aier-blog-publish-release');
+    expect(installer).toContain('/usr/local/sbin/aier-blog-publish-worker');
+  });
+});
+
+it('uses published redirects even after validating unpublished editor content', async () => {
+  const installer = await readFile('deployment/install-code.sh', 'utf8');
+  const editedValidation = installer.indexOf('BLOG_CONTENT_ROOT="$CONTENT_ROOT" npm run admin:validate-content');
+  expect(installer.lastIndexOf('BLOG_CONTENT_ROOT="$NEW/src/content" npm run admin:validate-content')).toBeGreaterThan(editedValidation);
+});
+
+it('drains the legacy worker before selecting content and migrates only the verified copy', async () => {
+  const installer = await readFile('deployment/install-code.sh', 'utf8');
+  const prepare = await readFile('admin/cli/prepare-system-content.ts', 'utf8');
+  expect(installer.indexOf('systemctl stop aier-blog-publish.path')).toBeGreaterThan(-1);
+  expect(installer.indexOf('systemctl show -p ActiveState')).toBeLessThan(installer.indexOf('node --import tsx admin/cli/prepare-system-content.ts'));
+  expect(prepare).toContain('await applyIndependentAssetMigration(');
+  expect(prepare.indexOf('await applyIndependentAssetMigration(')).toBeGreaterThan(prepare.indexOf('await prepareSystemContent('));
+  expect(prepare).toContain('await hashContentTree(');
 });

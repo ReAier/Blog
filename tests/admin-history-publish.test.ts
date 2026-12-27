@@ -107,6 +107,7 @@ describe('isolated build snapshots', () => {
     const expectedHash = await hashContentTree(content);
     const snapshot = await createBuildSnapshot({ projectRoot: project, contentRoot: content, jobsRoot: jobs, id: 'job-1' });
     expect(snapshot.contentHash).toBe(expectedHash);
+    expect(await readFile(join(snapshot.workspace, '.code-release'), 'utf8')).toBe(`${project.split(/[\\/]/).at(-1)}\n`);
     expect(await readFile(join(snapshot.workspace, 'src', 'content', 'blog', 'hello.md'), 'utf8')).toBe('# Hello\n');
     expect(await readFile(join(snapshot.workspace, 'package.json'), 'utf8')).toBe('{}\n');
   });

@@ -152,6 +152,14 @@ export interface PublishJob {
   contentHash?: string;
   release?: string;
   log: string[];
+  timings?: Record<string, number>;
+  report?: {
+    mode: 'render-all' | 'render-delta' | 'legacy-build';
+    rendered?: number;
+    reused?: number;
+    removed?: number;
+    fallbackReason?: string;
+  };
 }
 
 export interface LogEntry {

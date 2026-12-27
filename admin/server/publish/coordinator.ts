@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import type { ContentPublishMode } from './mode';
 
 export type PublishStatus = 'preparing' | 'queued' | 'validating' | 'building' | 'switching' | 'succeeded' | 'failed';
+
+export interface PublishReport {
+  mode: ContentPublishMode;
+  rendered?: number;
+  reused?: number;
+  removed?: number;
+  fallbackReason?: string;
+}
 
 export interface PublishJob {
   id: string;
@@ -8,6 +17,8 @@ export interface PublishJob {
   releaseId?: string;
   contentHash: string;
   log: string;
+  timings: Record<string, number>;
+  report?: PublishReport;
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
@@ -21,10 +32,13 @@ export interface PublishSnapshot {
 export interface PublishContext {
   jobId: string;
   log(message: string): void;
+  report(result: PublishReport): void;
+  duration(stage: string, milliseconds: number): void;
+  measure<T>(stage: string, operation: () => Promise<T>): Promise<T>;
 }
 
 interface PublishDependencies {
-  snapshot(): Promise<PublishSnapshot>;
+  snapshot(context: PublishContext): Promise<PublishSnapshot>;
   validate(snapshot: PublishSnapshot, context: PublishContext): Promise<unknown>;
   build(
     snapshot: PublishSnapshot,
@@ -46,10 +60,10 @@ export class PublishCoordinator {
   private readonly listeners = new Map<string, Set<PublishListener>>();
   private queue = Promise.resolve();
 
-  constructor(private readonly dependencies: PublishDependencies) {}
+  constructor(private readonly dependencies: PublishDependencies, private readonly mode?: ContentPublishMode) {}
 
   private emit(job: PublishJob): void {
-    for (const listener of this.listeners.get(job.id) ?? []) listener({ ...job });
+    for (const listener of this.listeners.get(job.id) ?? []) listener({ ...job, timings: { ...job.timings } });
   }
 
   private setStatus(job: PublishJob, status: PublishStatus): void {
@@ -72,19 +86,32 @@ export class PublishCoordinator {
       status: 'preparing',
       contentHash: '',
       log: '',
+      timings: {},
+      report: this.mode ? { mode: this.mode } : undefined,
       createdAt: new Date().toISOString(),
     };
     this.jobs.set(job.id, job);
+    const started = performance.now();
     const context: PublishContext = {
       jobId: job.id,
       log: (message) => this.append(job, message),
+      report: (result) => { job.report = result; this.emit(job); },
+      duration: (stage, milliseconds) => { job.timings[stage] = milliseconds; },
+      measure: async (stage, operation) => {
+        const start = performance.now();
+        try {
+          return await operation();
+        } finally {
+          job.timings[stage] = performance.now() - start;
+        }
+      },
     };
     this.emit(job);
 
     const predecessor = this.queue;
     const snapshotPromise = Promise.resolve().then(async () => {
       context.log('Preparing content snapshot.');
-      return this.dependencies.snapshot();
+      return context.measure('snapshot', () => this.dependencies.snapshot(context));
     });
     const run = (async () => {
       let snapshot: PublishSnapshot | undefined;
@@ -96,13 +123,13 @@ export class PublishCoordinator {
         await predecessor;
         this.setStatus(job, 'validating');
         context.log('Validating content snapshot.');
-        await this.dependencies.validate(snapshot, context);
+        await context.measure('validation', () => this.dependencies.validate(snapshot!, context));
         this.setStatus(job, 'building');
-        context.log('Running the production build pipeline.');
-        const build = await this.dependencies.build(snapshot, context);
+        context.log(`Generating the static candidate (${this.mode ?? 'default'}).`);
+        const build = await context.measure('build', () => this.dependencies.build(snapshot!, context));
         this.setStatus(job, 'switching');
         context.log('Switching the public release.');
-        const switched = await this.dependencies.switchRelease(snapshot, build, context);
+        const switched = await context.measure('switch', () => this.dependencies.switchRelease(snapshot!, build, context));
         job.releaseId = switched?.releaseId ?? build?.releaseId;
         context.log(`Published ${job.releaseId ?? job.contentHash.slice(0, 12)}.`);
         succeeded = true;
@@ -111,11 +138,15 @@ export class PublishCoordinator {
       } finally {
         if (snapshot) {
           try {
-            await this.dependencies.cleanup(snapshot, context);
+            await context.measure('cleanup', () => this.dependencies.cleanup(snapshot!, context));
           } catch (error) {
             this.append(job, `Cleanup failed: ${String(error)}`);
           }
         }
+        job.timings.total = performance.now() - started;
+        this.append(job, `Stage timings (ms): ${JSON.stringify(Object.fromEntries(
+          Object.entries(job.timings).map(([stage, value]) => [stage, Math.round(value)]),
+        ))}`);
         this.setStatus(job, succeeded ? 'succeeded' : 'failed');
       }
     })();
@@ -123,17 +154,17 @@ export class PublishCoordinator {
     this.running.set(job.id, run);
     this.queue = run.catch(() => undefined);
     void run.finally(() => this.running.delete(job.id));
-    return { ...job };
+    return { ...job, timings: { ...job.timings } };
   }
   get(id: string): PublishJob | undefined {
     const job = this.jobs.get(id);
-    return job ? { ...job } : undefined;
+    return job ? { ...job, timings: { ...job.timings } } : undefined;
   }
 
   list(): PublishJob[] {
     return [...this.jobs.values()]
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
-      .map((job) => ({ ...job }));
+      .map((job) => ({ ...job, timings: { ...job.timings } }));
   }
 
   subscribe(id: string, listener: PublishListener): () => void {
@@ -141,7 +172,7 @@ export class PublishCoordinator {
     listeners.add(listener);
     this.listeners.set(id, listeners);
     const current = this.jobs.get(id);
-    if (current) listener({ ...current });
+    if (current) listener({ ...current, timings: { ...current.timings } });
     return () => {
       listeners.delete(listener);
       if (listeners.size === 0) this.listeners.delete(id);

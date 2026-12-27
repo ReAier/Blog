@@ -1,0 +1,8 @@
+---
+import PostLayout from '../../../../src/layouts/PostLayout.astro';
+import { getPosts, renderPost } from '../../content';
+const post = (await getPosts()).find((item) => item.id === Astro.params.slug);
+if (!post) return new Response(null, { status: 404 });
+const { html, headings } = await renderPost(post);
+---
+<PostLayout entry={post} headings={headings}><Fragment set:html={html} /></PostLayout>

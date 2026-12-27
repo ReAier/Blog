@@ -1,0 +1,9 @@
+---
+import View from '../../../../src/views/Tag.astro';
+import { getPosts } from '../../content';
+import { collectTags } from '../../../../src/lib/content';
+const posts = await getPosts();
+const tag = Astro.params.tag;
+if (!tag || !collectTags(posts).some((item) => item.name === tag)) return new Response(null, { status: 404 });
+---
+<View posts={posts} tag={tag} />

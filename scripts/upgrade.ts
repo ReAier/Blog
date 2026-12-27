@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -62,6 +63,9 @@ export const archiveExclusions = [
   '--exclude=.git',
   '--exclude=.astro',
   '--exclude=.deploy',
+  '--exclude=.dev.*',
+  '--exclude=.homepage.png',
+  '--exclude=.pnpm-store',
   '--exclude=.admin-data',
   '--exclude=.worktrees',
   '--exclude=.superpowers',
@@ -74,6 +78,7 @@ export const archiveExclusions = [
   '--exclude=node_modules',
   '--exclude=dist',
   '--exclude=admin/client/dist',
+  '--exclude=src/content',
   '--exclude=src/content/blog',
   '--exclude=src/content/clips',
   '--exclude=src/content/images',
@@ -112,9 +117,10 @@ function createRemoteScript(release: string, remoteArchive: string): string {
     `release='${release}'`,
     `archive='${remoteArchive}'`,
     'new=/opt/aier-blog/releases/$release',
+    'exec 9>/run/lock/aier-blog-deployment.lock',
+    'flock -n 9 || { echo "Another deployment is in progress." >&2; exit 75; }',
     'mkdir -p /opt/aier-blog/releases',
-    'rm -rf -- "$new"',
-    'mkdir -p -- "$new"',
+    'mkdir -- "$new"',
     'tar -xzf "$archive" -C "$new"',
     'find "$new" -type d -exec chmod 0755 {} +',
     'find "$new" -type f -exec chmod 0644 {} +',
@@ -151,6 +157,7 @@ export function createUpgradePlan(
     { label: 'Check admin application', file: npmFile, args: [...npmArgs, 'run', 'admin:check'] },
     { label: 'Run tests', file: npmFile, args: [...npmArgs, 'test', '--', '--run'] },
     { label: 'Build admin client', file: npmFile, args: [...npmArgs, 'run', 'admin:build'] },
+    { label: 'Compile internal renderer', file: npmFile, args: [...npmArgs, 'run', 'renderer:build'] },
     { label: 'Validate content', file: npmFile, args: [...npmArgs, 'run', 'admin:validate-content'] },
     { label: 'Build public site', file: npmFile, args: [...npmArgs, 'run', 'build'] },
     {
@@ -176,7 +183,7 @@ export function createUpgradePlan(
     {
       label: 'Activate remote release',
       file: ssh,
-      args: [options.sshHost, `echo ${encodedRemoteScript} | base64 -d | bash`],
+      args: [options.sshHost, `echo ${encodedRemoteScript} | base64 -d | sudo bash`],
     },
   ];
 
@@ -190,7 +197,7 @@ export function createUpgradePlan(
 }
 
 function createRelease(now = new Date()): string {
-  return now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  return `${now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}-${randomUUID()}`;
 }
 
 function writeFailure(error: unknown, output: OutputStream): void {

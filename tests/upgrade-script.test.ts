@@ -89,6 +89,7 @@ describe('upgrade deployment plan', () => {
       'Check admin application',
       'Run tests',
       'Build admin client',
+      'Compile internal renderer',
       'Validate content',
       'Build public site',
       'Create upgrade archive',
@@ -102,6 +103,9 @@ describe('upgrade deployment plan', () => {
       '--exclude=.git',
       '--exclude=.astro',
       '--exclude=.deploy',
+      '--exclude=.dev.*',
+      '--exclude=.homepage.png',
+      '--exclude=.pnpm-store',
       '--exclude=.admin-data',
       '--exclude=.worktrees',
       '--exclude=.superpowers',
@@ -120,12 +124,15 @@ describe('upgrade deployment plan', () => {
     ]));
 
     const activation = plan.steps.find((step) => step.label === 'Activate remote release');
-    const encodedCommand = activation?.args.at(1)?.match(/^echo (.+) \| base64 -d \| bash$/)?.[1];
+    const encodedCommand = activation?.args.at(1)?.match(/^echo (.+) \| base64 -d \| sudo bash$/)?.[1];
     expect(encodedCommand).toBeTruthy();
     const remoteScript = Buffer.from(encodedCommand ?? '', 'base64').toString('utf8');
     expect(remoteScript).toContain('find "$new" -type d -exec chmod 0755 {} +');
     expect(remoteScript).toContain('find "$new" -type f -exec chmod 0644 {} +');
     expect(remoteScript).toContain('chmod 0755 "$new"/deployment/*.sh');
+    expect(remoteScript).toContain('exec 9>/run/lock/aier-blog-deployment.lock');
+    expect(remoteScript.indexOf('flock -n 9')).toBeLessThan(remoteScript.indexOf('mkdir -- "$new"'));
+    expect(remoteScript).not.toContain('rm -rf');
     expect(remoteScript).toContain('bash deployment/install-code.sh "$release" "$archive"');
   });
 
@@ -178,6 +185,7 @@ describe('upgrade orchestration', () => {
       'Check admin application',
       'Run tests',
       'Build admin client',
+      'Compile internal renderer',
       'Validate content',
       'Build public site',
       'Create upgrade archive',

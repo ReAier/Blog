@@ -260,6 +260,9 @@ kbd { padding: 1px 4px; color: inherit; background: rgba(255,255,255,.12); borde
 .backup-principle li { padding: 8px 12px; display: grid; gap: 5px; color: #d9d1c5; border-left: 1px solid #555148; font-family: 'Trebuchet MS', 'Microsoft YaHei UI', sans-serif; font-size: .61rem; }
 .backup-principle li strong { color: var(--coral); font-size: .75rem; }
 .release-stage { padding: 24px; }
+.publish-metrics { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 16px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); font-family: var(--sans); font-size: .75rem; }
+.publish-metrics dt { color: var(--ink-soft); }
+.publish-metrics dd { margin: 4px 0 0; color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .release-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
 .release-heading h2 { margin: 6px 0; font-size: 1.8rem; font-weight: 500; }
 .release-heading p { margin: 0; color: var(--ink-soft); font-size: .72rem; }

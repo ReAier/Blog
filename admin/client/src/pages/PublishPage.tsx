@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
 import { useConfirmDialog } from '../context/ConfirmDialogContext';
 import { ErrorBlock, LoadingBlock, PageHeader, formatDate } from '../components/ui';
+import { PublishMetrics } from '../components/PublishMetrics';
 import { useApiResource } from '../hooks/useApiResource';
 import type { PublishJob } from '../types';
 
@@ -10,7 +11,7 @@ const statusLabels: Record<PublishJob['status'], string> = {
   preparing: '准备快照',
   queued: '等待中',
   validating: '内容检查',
-  building: '构建站点',
+  building: '生成静态站点',
   switching: '切换版本',
   succeeded: '发布成功',
   failed: '发布失败',
@@ -71,8 +72,8 @@ export function PublishPage() {
   const startPublish = async () => {
     const accepted = await confirmAction({
       eyebrow: 'Release control',
-      title: '构建并切换线上版本？',
-      message: '系统将从当前内容快照构建站点，验证通过后切换线上版本。',
+      title: '发布文章类内容？',
+      message: '将发布当前文章、图片、代码剪切板及重定向变更，并生成相关页面。此操作不升级系统；前后台系统更新请使用 npm run upgrade。',
       confirmLabel: '确认发布',
     });
     if (!accepted) return;
@@ -105,7 +106,7 @@ export function PublishPage() {
       <PageHeader
         eyebrow="Production room"
         title="发布与日志"
-        description="创建内容快照、跟踪完整构建，并检查管理端运行记录。"
+        description="仅发布文章、图片、代码剪切板及重定向变更。前后台系统更新统一使用 npm run upgrade。"
         actions={(
           <button
             className="primary-button"
@@ -113,7 +114,7 @@ export function PublishPage() {
             disabled={publishing || Boolean(job && activeStatuses.has(job.status))}
             onClick={() => void startPublish()}
           >
-            {publishing ? '正在创建任务…' : '↗ 发布新版本'}
+            {publishing ? '正在创建任务…' : '↗ 发布内容'}
           </button>
         )}
       />
@@ -128,7 +129,7 @@ export function PublishPage() {
           <div>
             <span className="eyebrow">Current operation</span>
             <h2>{job ? statusLabels[job.status] : '等待下一次发布'}</h2>
-            <p>{job ? `任务 ${job.id} · ${formatDate(job.startedAt)}` : '发布会先校验内容，再构建并原子切换版本。'}</p>
+            <p>{job ? `任务 ${job.id} · ${formatDate(job.startedAt)}` : '发布会先校验内容，再生成静态页面并原子切换版本。'}</p>
           </div>
           <div className={`release-stamp status-${job?.status ?? 'idle'}`}>
             {job?.status === 'succeeded' ? 'LIVE' : job?.status === 'failed' ? 'FAILED' : 'READY'}
@@ -138,9 +139,10 @@ export function PublishPage() {
         <ol className="release-steps">
           <li className={job && job.status !== 'preparing' ? 'done' : ''}><b>01</b>快照</li>
           <li className={job && !['preparing', 'queued'].includes(job.status) ? 'done' : ''}><b>02</b>校验</li>
-          <li className={job && ['building', 'switching', 'succeeded'].includes(job.status) ? 'done' : ''}><b>03</b>构建</li>
+          <li className={job && ['building', 'switching', 'succeeded'].includes(job.status) ? 'done' : ''}><b>03</b>生成</li>
           <li className={job?.status === 'succeeded' ? 'done' : ''}><b>04</b>切换</li>
         </ol>
+        {job && <PublishMetrics report={job.report} timings={job.timings} />}
       </section>
       <div className="logs-layout">
         <aside className="job-list paper-card">

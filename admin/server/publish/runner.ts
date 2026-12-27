@@ -146,7 +146,7 @@ export async function validateContentRoot(options: {
       MAX_IMAGE_BYTES,
       `Image ${image.path}`,
     );
-    const metadata = await sharp(resolve(contentRoot, 'images', image.path), {
+    const metadata = await sharp(await readFile(resolve(contentRoot, 'images', image.path)), {
       limitInputPixels: 30_000_000,
       failOn: 'warning',
     }).metadata();
@@ -191,6 +191,29 @@ export async function validateContentRoot(options: {
   }
   for (const image of images) existingPaths.add(`/media/${image.path}`);
   const include = compileRedirects({ redirects, existingPaths });
+  const sources = Object.keys(redirects);
+  if (sources.length) {
+    // An exact Nginx redirect would take precedence over a public file.
+    // A draft's path is still valid for the existing target checks, but does
+    // not occupy a public route and may remain an alias from a former release.
+    const occupied = new Set([
+      ...existingPaths, '/', '/posts/', '/tags/', '/archive/', '/about/',
+      '/rss.xml', '/404.html', '/sitemap-index.xml', '/sitemap-0.xml',
+    ]);
+    for (const post of posts) {
+      if (post.draft) {
+        occupied.delete(`/posts/${post.slug}/`);
+        continue;
+      }
+      for (const tag of post.tags) {
+        occupied.add(`/tags/${tag}/`);
+        occupied.add(`/tags/${encodeURIComponent(tag)}/`);
+      }
+    }
+    for (const source of sources) {
+      if (occupied.has(source)) throw new Error(`Redirect source conflicts with a published path: ${source}`);
+    }
+  }
   await writeFile(resolve(options.outputPath), include, 'utf8');
 }
 
@@ -212,24 +235,36 @@ export function siteVerificationEnvironment(): NodeJS.ProcessEnv {
 
 export async function runSiteVerification(
   snapshot: PublishSnapshot,
-  context: Pick<PublishContext, 'log'>,
+  context: Pick<PublishContext, 'log' | 'measure'>,
 ): Promise<void> {
   for (const args of SITE_VERIFICATION_COMMANDS) {
     context.log(`$ npm ${args.join(' ')}`);
-    await runNpmCommand({
+    await context.measure(`legacy-${args[1]}`, () => runNpmCommand({
       args: [...args],
       cwd: snapshot.workspace,
       log: context.log,
-      env: siteVerificationEnvironment(),
-    });
+      env: { ...siteVerificationEnvironment(), BLOG_CONTENT_ROOT: resolve(snapshot.workspace, 'src/content') },
+    }));
   }
+}
+
+export function releaseStageTimings(output: string): Record<string, number> {
+  const timings: Record<string, number> = {};
+  for (const match of output.matchAll(/^(release-copy|release-health)-ms=(\d{1,12})\r?$/gm)) {
+    timings[match[1]!] = Number(match[2]);
+  }
+  return timings;
+}
+
+function recordReleaseTimings(output: string, context: Pick<PublishContext, 'duration'>) {
+  for (const [stage, elapsed] of Object.entries(releaseStageTimings(output))) context.duration(stage, elapsed);
 }
 
 async function requestPrivilegedReleaseSwitch(options: {
   requestRoot: string;
   snapshot: PublishSnapshot;
   releaseId: string;
-  context: Pick<PublishContext, 'log'>;
+  context: Pick<PublishContext, 'log' | 'duration'>;
 }): Promise<{ releaseId: string }> {
   const requestRoot = resolve(options.requestRoot);
   await mkdir(requestRoot, { recursive: true });
@@ -257,7 +292,10 @@ async function requestPrivilegedReleaseSwitch(options: {
         log?: string;
         error?: string;
       };
-      if (result.log) options.context.log(result.log);
+      if (result.log) {
+        recordReleaseTimings(result.log, options.context);
+        options.context.log(result.log);
+      }
       await Promise.all([
         rm(requestPath, { force: true }),
         rm(resultPath, { force: true }),
@@ -276,9 +314,9 @@ export async function installRelease(options: {
   snapshot: PublishSnapshot;
   dataRoot: string;
   helper?: string;
-  context: Pick<PublishContext, 'log'>;
+  context: Pick<PublishContext, 'log' | 'duration'>;
 }): Promise<{ releaseId: string }> {
-  const releaseId = `${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}-${options.snapshot.contentHash.slice(0, 12)}`;
+  const releaseId = `${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}-${options.snapshot.contentHash.slice(0, 12)}-${randomUUID().slice(0, 8)}`;
   const dist = resolve(options.snapshot.workspace, 'dist');
   const requestRoot = process.env.BLOG_PUBLISH_REQUEST_ROOT;
   if (requestRoot) {
@@ -301,6 +339,7 @@ export async function installRelease(options: {
       cwd: options.snapshot.workspace,
       log: options.context.log,
     });
+    recordReleaseTimings(output, options.context);
     const announced = /release=([^\s]+)/.exec(output)?.[1];
     return { releaseId: announced ?? releaseId };
   }
@@ -309,7 +348,9 @@ export async function installRelease(options: {
   const destination = resolve(releasesRoot, releaseId);
   await mkdir(releasesRoot, { recursive: true });
   await rm(destination, { recursive: true, force: true });
+  const startCopy = performance.now();
   await cp(dist, destination, { recursive: true });
+  options.context.duration('release-copy', performance.now() - startCopy);
   await writeFile(resolve(options.dataRoot, 'current-release.json'), `${JSON.stringify({
     releaseId,
     path: destination,
