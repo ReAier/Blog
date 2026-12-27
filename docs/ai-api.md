@@ -42,7 +42,7 @@ Authorization: Bearer ai-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 示例环境变量：
 
 ```bash
-export AIER_API_ORIGIN='https://admin.blog.reaier.top'
+export AIER_API_ORIGIN='https://edit.example.org'
 export AIER_API_TOKEN='ai-...'
 ```
 

@@ -23,7 +23,17 @@ Markdown 文章 + clip 源码 + 站点配置
                 └── 浏览器端渐进增强脚本
 ```
 
-生产构建的唯一部署产物是 `dist/`。`.astro/` 是 Astro 的类型与内容缓存，`.deploy/` 存放部署归档等临时产物；三者都不属于手工维护的源码。
+纯静态托管只需要 `dist/`。完整部署另有两个构建产物，`admin/client/dist/` 供 Fastify 提供后台页面，`renderer/dist/` 供内容发布进程生成静态文件。`.astro/` 是类型和内容缓存，`.deploy/` 存放本机部署归档和临时日志。这些目录均由命令生成。
+
+### 完整部署时的三条路径
+
+| 入口 | 内容来自哪里 | 主要职责 |
+| --- | --- | --- |
+| `npm run deploy:init` | 新建的空目录 | 预检目标、配置服务，创建首个空站和私有快照 |
+| `npm run upgrade` | 上次成功发布的私有快照 | 重新构建前后台、预编译渲染器，验证后切换系统版本 |
+| 后台「发布与日志」 | 本次审核的编辑区快照 | 使用当前系统渲染静态文件和重定向，默认复用未变更且通过校验的输出 |
+
+`scripts/deployment-target.ts` 解析本机部署目标，`scripts/upgrade.ts` 组织本地检查、归档与 SSH 操作。`deployment/` 中的脚本在服务器上持锁安装和切换版本。`admin/server/publish/` 负责内容快照、增量计划、渲染和验证。两类发布共用部署锁，升级不会自动发布待审内容。见[部署与运维](deployment.md)。
 
 ## 顶层配置
 
@@ -31,7 +41,7 @@ Markdown 文章 + clip 源码 + 站点配置
 
 负责：
 
-- 设置规范站点地址 `https://blog.reaier.top`。
+- 从 `SITE.url` 读取规范站点地址。
 - 固定 `output: 'static'`。
 - 注册 sitemap，并排除 `/clips/` 页面。
 - 配置 Markdown 处理器。
@@ -42,7 +52,11 @@ Markdown 文章 + clip 源码 + 站点配置
 
 ### `src/config.ts`
 
-保存站点标题、标记、描述、作者、语言、正式域名和主导航。页面与组件应导入 `SITE`，不要复制这些值。
+`SITE` 保存站名、作者、联系信息、按域名筛选的备案、主导航等共享数据。构建时 `BLOG_SITE_ORIGIN` 可覆盖默认网址。后台公开地址由 `ADMIN_PUBLIC_ORIGIN` 指定。部署目标保存在本机 `.deploy-targets/` 下，不参与 Git 提交和源码归档。
+
+### 文案和页面
+
+`src/copy.ts` 集中维护前台标题、介绍、搜索提示、空状态和页脚。`admin/client/src/copy.ts` 维护后台登录、导航、标题和简介。调整示例见[自定义站点](customization.md)。`src/views/` 复用展示模板，由静态路由和内部渲染器分别提供数据，使两条路径共用布局与样式。
 
 ### `src/content.config.ts`
 
@@ -84,6 +98,7 @@ Astro 文件路由生成以下页面族：
 | `/clips/[slug]/` | noindex 的代码详情页 |
 | `/clips/[slug].txt` | UTF-8 原始代码响应 |
 | `/rss.xml` | 非草稿文章 RSS |
+| `/robots.txt` | 指向当前站点的 sitemap 索引 |
 | `/404.html` | 静态 404 页面 |
 
 动态路由都通过 `getStaticPaths()` 在构建期展开，不需要线上服务器执行 JavaScript。
@@ -128,6 +143,7 @@ Astro 客户端路由会替换页面内容，因此页面级脚本通常监听 `
 ## 私有内容边界
 
 Git 只保留 `src/content/blog/`、`clips/` 和 `images/` 下的 `.gitkeep`。实际内容由本地私有备份提供，Astro 仍按原路径读取；干净克隆因此会生成不含文章和 clip 的空内容站点。应用配置 `src/content.config.ts`、解析器和页面代码继续由 Git 跟踪。
+
 ## 内容生成链路
 
 1. Astro 使用 `src/content.config.ts` 扫描并校验 Markdown。
@@ -163,7 +179,8 @@ clip 不是独立内容集合。构建时，`src/lib/clips.ts` 会：
 
 | 需求 | 优先检查 |
 | --- | --- |
-| 修改站点名称、域名或导航 | `src/config.ts`、`SeoHead.astro` |
+| 修改站点名称、域名或导航 | `src/config.ts`、`SeoHead.astro`、目标文件 |
+| 修改页面文案 | `src/copy.ts`、`admin/client/src/copy.ts` |
 | 增加文章字段 | `src/content.config.ts`、使用字段的页面和布局、内容测试 |
 | 增加页面 | `src/pages/`、`resolvePageKind()`、SEO 与 UI 契约测试 |
 | 增加 Markdown 语法 | `astro.config.ts`、`src/lib/remark-*.ts`、样式与测试 |

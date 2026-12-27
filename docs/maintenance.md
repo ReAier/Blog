@@ -27,14 +27,15 @@
 | --- | --- | --- |
 | 新建或编辑文章 | `src/content/blog/`、内容创作指南 | `npm run check`、`npm run build` |
 | 修改 frontmatter 字段 | `src/content.config.ts`、所有读取字段的页面/布局 | 内容工具测试、构建、文档更新 |
-| 修改首页或文章列表 | `src/pages/`、`PostCard.astro`、`content.ts` | UI 契约、内容工具、构建产物 |
+| 修改文案、品牌或导航 | `src/config.ts`、`src/copy.ts`、`admin/client/src/copy.ts` | [自定义站点](customization.md)、深浅色、窄屏、空站 |
+| 修改首页或文章列表 | `src/views/`、`src/pages/`、`PostCard.astro`、`content.ts` | UI 契约、内容工具、构建产物 |
 | 新增路由 | `src/pages/`、SEO、导航、`motion.ts` | `npm run check`、UI/动效测试、构建 |
 | 修改 Markdown 扩展 | `astro.config.ts`、`src/lib/remark-*.ts`、CSS | 插件单元测试、UI 测试、构建产物 |
 | 修改 clip | `clips.ts`、clip 页面与脚本、专题文档 | clip registry、clip UI、构建产物 |
 | 修改主题或强调色 | `preferences.ts`、偏好面板、基础布局内联启动脚本、CSS | preferences、default accent、UI 测试 |
 | 修改动效或导航增强 | `motion.ts`、`src/scripts/`、CSS | motion policy、motion contract、UI 测试 |
 | 修改 SEO、RSS、sitemap | `SeoHead.astro`、`rss.xml.ts`、Astro 配置 | 构建产物测试和生产构建 |
-| 修改部署流程 | `scripts/upgrade.ts`、`scripts/upgrade-runner.ts`、`releases.ts` | deploy helpers、`--dry-run`、部署文档 |
+| 修改部署流程 | `scripts/deployment-target.ts`、`scripts/upgrade.ts`、`deployment/` | 首次安装和升级演练、Linux 事务测试、部署文档 |
 | 修改全局样式 | `global.css`、关联组件 | UI 契约、响应式/无障碍测试、构建 |
 
 “最低验证”不是上限。只要变更跨越多个区域，就运行这些区域验证的并集。
@@ -83,6 +84,10 @@ astro build
 
 在本地提供生产构建，用于人工检查页面、响应式布局、主题、复制操作、目录高亮和导航切换。
 
+### `npm run admin:types`
+
+单独检查后台客户端。`npm run admin:check` 还会运行 `astro check`。部署演练已经在 `npm run build` 内执行 Astro 校验。
+
 ### `npm run upgrade -- --dry-run`
 
 执行检查、测试、构建和打包，但不连接服务器。它验证部署脚本的本地阶段，不替代正式部署后的健康检查。
@@ -112,14 +117,18 @@ npm run preview
 
 ### 部署相关变更
 
-```powershell
-npm run check
-npm run build
-npm test -- --run
+```sh
 npm run upgrade -- --dry-run
+npm run deploy:init -- --ssh-host my-blog-box --site notes.example.org --admin edit.example.org --dry-run
 ```
 
-正式部署只在确认目标 SSH 别名、归档路径和构建产物后执行。
+两条命令分别在本地演练升级与首次安装，均包含构建、测试和打包。用干净克隆复查空站，避免测试依赖未提交的文章或特定域名。在 Linux 或 WSL 的项目目录中运行下列命令，覆盖安装、冲突、健康检查和失败回滚。
+
+```sh
+python3 tests/deployment-transactions.py
+```
+
+正式操作前确认 SSH 目标和归档内容。首次安装按[部署指南](deployment.md#执行并验证)执行远端预检。
 
 ## 测试体系
 

@@ -1,151 +1,100 @@
-# Single-user administration deployment
+# 管理后台与恢复
 
+首次安装、证书和多台机器的目标配置见[部署与运维](deployment.md#首次安装)。安装器会建立服务账户、持久目录、Nginx 虚拟主机和 systemd 单元，生成空站。**每台服务器需要单独创建首个后台 Key**。安装命令不会生成、打印或传输登录凭据。
 
-## Key-based administrator access
+## 本地调试
 
-The browser administration workspace accepts only `er-...` administrator keys. Create the first or recovery Owner key over SSH:
+在项目根目录安装依赖后，先在私密终端创建一次本地 Key，再启动服务。
 
-```bash
-npm run admin:key -- create --data-root /var/lib/aier-blog --role owner --expires permanent --name "Primary owner"
+```sh
+npm run admin:key -- create --role owner --expires 7 --name "Local editor"
+npm run admin:server
 ```
 
-The plaintext key is printed once, together with the exact `Admin database:` path that received it. A key can log in only to an administration service using that same database. Use `npm run admin:key -- list` to inspect metadata and `npm run admin:key -- revoke --id <id>` to revoke a key. Browser login exchanges the key for an HttpOnly same-origin session; the key is never persisted in browser storage. Sessions expire after 12 idle hours or seven absolute days, and immediately stop working when the key is revoked, expires, or loses permission.
+另开终端，执行 `npm run admin:dev`，打开 [http://localhost:4322](http://localhost:4322)。Vite 将 API 请求转给 `127.0.0.1:4310`。开发环境默认只接受来自上述前端地址的写入。自定义前端地址时，在服务端同步设置 `ADMIN_PUBLIC_ORIGIN`，并检查浏览器实际使用的协议、主机名和端口。使用 PowerShell 时每条命令写在一行。
 
-Administrator keys use the `er-` prefix and support Viewer, Editor, Publisher and Owner templates plus per-operation permission changes. AI automation keys use the separate `ai-` prefix and cannot log in to the browser workspace. Deploying this migration invalidates all former `aier_pat_...` tokens, password/TOTP credentials, recovery codes and existing sessions. If every administrator key is lost, SSH is the only recovery path.
+本地数据库默认位于 `.admin-data/state/admin.sqlite`，编辑区默认是 `src/content/`。如需隔离本机的真实内容，可以在启动服务前将 `BLOG_CONTENT_ROOT` 指向另一个含 `blog/`、`clips/`、`images/` 的目录。调试本地发布前先执行 `npm run renderer:build`。
 
-### Key types and lifetimes
+## 首次登录或找回权限
 
-| Type | Format | Accepted by | Storage |
-| --- | --- | --- | --- |
-| Administrator Key | `er-<43 base64url characters>` | `POST /api/auth/login` only | `admin_keys`, SHA-256 hash only |
-| AI Key | `ai-<43 base64url characters>` | `/api/v1/*` Bearer authentication only | `api_tokens`, SHA-256 hash only |
+在**目标服务器**的私密 SSH 终端中运行以下命令。已有站点只在需要新 Key 或恢复权限时执行。
 
-Both types are generated from 32 random bytes and support 7-day, 30-day, 365-day, or permanent validity. Plaintext is returned only at creation time. Lists expose only the short identifying prefix, metadata, expiry, last-use time, and revocation state.
-
-### Administrator role templates
-
-- **Viewer**: read content, history, publish status, logs, trash, and backups; download posts, clips, and full backups.
-- **Editor**: Viewer plus content creation and editing, imports, history restore, slug migration, clip linking, image upload, and instant preview.
-- **Publisher**: Editor plus soft deletion, trash restore/purge, publishing, backup creation, and backup validation. It cannot apply a full-site backup by default.
-- **Owner**: every administrator permission, including applying full-site backups and managing both Administrator and AI Keys.
-
-Templates provide initial checkbox values. Permissions may then be customized operation by operation. A key may grant only permissions it currently holds, and it may not create or extend a child key beyond its own expiry. Revocation, expiry, or permission reduction takes effect on existing browser sessions immediately.
-
-This repository keeps the public Astro site static and runs the administration application as a separate Fastify service on `127.0.0.1:4310`. Production content is stored outside code releases and is the source of truth.
-
-## Required platform
-
-- Linux with Nginx and systemd.
-- Node.js 24 LTS. The package manifest rejects Node.js 25 and newer non-baseline runtimes.
-- A dedicated non-root user and group named `aier-blog`.
-- Existing public release link at `/var/www/aier-blog/current`.
-
-## Persistent layout
-
-Create these paths before starting the service:
-
-```text
-/var/lib/aier-blog/
-├── content/
-│   ├── blog/
-│   ├── clips/
-│   ├── images/
-│   └── redirects.json
-├── state/
-├── history/blobs/
-├── trash/
-├── jobs/
-└── publish-requests/
-```
-
-The service user needs write access to `/var/lib/aier-blog`. Code releases under `/opt/aier-blog/releases` and public releases under `/var/www/aier-blog/releases` remain separate from content.
-
-## Administrator key initialization
-
-After installing a release, create the first Owner key from an SSH shell. The command needs only the persistent data root and prints the plaintext once:
-
-```bash
+```sh
 cd /opt/aier-blog/current
-sudo -u aier-blog -- \
-  npm run admin:key -- create --data-root /var/lib/aier-blog --role owner --expires permanent --name "Primary owner"
+sudo -u aier-blog -- npm run admin:key -- create --data-root /var/lib/aier-blog --role owner --expires permanent --name "Primary owner"
 ```
 
-List or revoke keys from SSH when browser access is unavailable:
+核对 `Admin database:` 后面的路径为 `/var/lib/aier-blog/state/admin.sqlite`。把只显示一次的 `er-` Key 存入凭据管理器，打开目标文件中的后台域名，例如 `https://edit.example.org/login`。登录后可在「密钥与安全」按用途创建权限更少、有效期更短的 Key。
 
-```bash
-npm run admin:key -- list --data-root /var/lib/aier-blog
-npm run admin:key -- revoke --data-root /var/lib/aier-blog --id <key-id>
+也可以在同一 SSH 终端列出元数据或吊销指定 Key。第二条命令中的 `KEY_ID` 要换成列表里的实际 ID。吊销前先确认仍有可用的 Owner。
+
+```sh
+sudo -u aier-blog -- npm run admin:key -- list --data-root /var/lib/aier-blog
+sudo -u aier-blog -- npm run admin:key -- revoke --data-root /var/lib/aier-blog --id KEY_ID
 ```
 
-On Windows PowerShell, run the command on one line. A backslash (`\`) is not a PowerShell line-continuation character. For a non-default database, pass `--data-root <path>` explicitly and confirm the printed `Admin database:` path before using the key.
+后台没有公开注册、找回密码或在线自助初始化入口。早期密码、TOTP、恢复码和 `aier_pat_` 凭据已停用。若全部 Owner Key 丢失，请通过 SSH 创建新 Key，验证登录后再吊销丢失的 Key。
 
-There is no browser registration, password reset, TOTP recovery, or unauthenticated setup endpoint.
+## 两类 Key 和权限
 
-### Troubleshooting an invalid Administrator Key
+| 类型 | 使用位置 | 用途 |
+| --- | --- | --- |
+| `er-` 后台 Key | 浏览器的 `POST /api/auth/login` | 兑换同源 HttpOnly 会话，后续写操作还要通过 CSRF 校验 |
+| `ai-` 机器 Key | `/api/v1/*` 的 Bearer 认证 | 按 Scope 调用受限的内容接口，见 [AI REST API usage](ai-api.md) |
 
-1. Confirm the Key starts with `er-`; an `ai-` Key can never log in to the browser workspace.
-2. Run `npm run admin:key -- list --data-root <the-service-data-root>` and confirm the displayed prefix exists and is not expired or revoked.
-3. Compare the CLI `Admin database:` line with the service configuration. Production normally uses `/var/lib/aier-blog/state/admin.sqlite`; local development normally uses `<project>/.admin-data/state/admin.sqlite`.
-4. If the Key was created locally but the login page points to production, create a new Key through SSH against `/var/lib/aier-blog`. Copying the SQLite file is not the recovery procedure.
-5. Check `journalctl -u aier-blog-admin.service` and `systemctl show aier-blog-admin.service -p Environment` if the configured data root is uncertain.
+两类 Key 均由 32 个随机字节生成，前缀后接 43 个 Base64URL 字符。有效期可选 7、30、365 天或永久。数据库只保存哈希和识别前缀等元数据，列表可查到过期、最近使用和吊销状态。浏览器不会把明文 Key 写入本地存储。会话最长 7 天，连续 12 小时未使用会失效。每次请求都会复核 Key 的状态和权限。
 
-Login failures intentionally return the same vague 401 response for unknown, expired, and revoked Keys. This prevents the login endpoint from revealing which Key prefixes are valid.
+| 后台模板 | 初始权限 |
+| --- | --- |
+| Viewer | 查看内容、历史、日志、回收站、备份和发布状态，下载文章、Clip 和备份 |
+| Editor | 包含 Viewer，可编辑、导入、恢复历史、迁移 slug、关联代码、上传图片和预览 |
+| Publisher | 包含 Editor，可删除、恢复和清空回收站、发布、创建和校验备份，默认不能应用整站备份 |
+| Owner | 所有后台权限，包含应用整站备份及管理两类 Key |
 
-## Install the service and release helpers
+模板决定初始勾选项，创建和调整时可以逐项设置。只能授予自己已有的权限，子 Key 有效期不能超过签发方的有效期。机器接口不提供发布、删除、恢复、迁移 slug、管理备份或管理密钥的能力。OpenAPI 文档位于受保护的 `/api/v1/openapi.json`。
 
-1. Copy `deployment/aier-blog-admin.service`, `deployment/aier-blog-publish.service`, and `deployment/aier-blog-publish.path` to `/etc/systemd/system/`.
-2. Install `deployment/publish-release.sh` as root-owned mode `0755` at `/usr/local/sbin/aier-blog-publish-release`.
-3. Install `deployment/publish-worker.sh` as root-owned mode `0755` at `/usr/local/sbin/aier-blog-publish-worker`.
-4. Ensure the publish-request directory is `aier-blog:aier-blog` and mode `0700`.
-5. Run `systemctl daemon-reload`, then enable and start `aier-blog-admin.service` and `aier-blog-publish.path`.
+## 迁移旧站内容
 
-The Fastify process never receives general sudo access. It writes a validated request file; the root-owned path unit invokes the fixed worker, which accepts only approved build and redirect paths before calling the fixed release switch helper.
+1. 在原后台导出全量 ZIP，单独保存服务器恢复所需的私有数据。
+2. 在新机器[安装空站](deployment.md#首次安装)并创建新 Owner Key。
+3. 打开新站的「备份」，上传并校验 ZIP。核对目标和内容后再应用。
+4. 在编辑区检查文章、草稿、图片、代码片段和重定向，抽查文章预览。
+5. 在「发布与日志」启动[内容发布](deployment.md#后台公开发布流程)。成功后再检查公开链接和 RSS。
 
-## Nginx
+全量 ZIP 只含 `blog/`、`clips/`、`images/`、`redirects.json`、版本清单和文件校验值。它不迁移登录 Key、机器 Key、会话、审计记录和历史记录。应用备份只改变编辑区，尚未审核发布的内容不会随系统升级上线。
 
-Install `deployment/nginx-admin.conf` in the active Nginx configuration and add the real TLS certificate directives. The public `blog.reaier.top` server must serve `/var/www/aier-blog/current` and include:
+## 服务与数据位置
 
-```nginx
-include /etc/nginx/snippets/aier-blog-redirects.conf;
+| 路径或服务 | 职责 |
+| --- | --- |
+| `/etc/aier-blog/admin.env` | 该实例的 `BLOG_SITE_ORIGIN` 与 `ADMIN_PUBLIC_ORIGIN` |
+| `/opt/aier-blog/current` | 指向当前代码和预编译渲染器 |
+| `/var/www/aier-blog/current` | 指向 Nginx 提供的静态文件 |
+| `/var/lib/aier-blog/` | 编辑内容 `content/`、数据库 `state/`、历史 `history/`、回收站 `trash/`、任务 `jobs/` 和发布请求 `publish-requests/` |
+| `/var/lib/aier-blog-published/` | 各公开版本对应的私有内容快照，仅供恢复和系统升级使用 |
+| `/etc/nginx/conf.d/aier-blog.conf` | 首次安装生成的公开站和后台虚拟主机，后台禁用代理缓冲以实时传递日志 |
+| `/etc/nginx/snippets/aier-blog-redirects.conf` | 随内容发布切换的公开重定向 |
+| `aier-blog-admin.service` | 以 `aier-blog` 用户运行 Fastify，只监听 `127.0.0.1:4310` |
+| `aier-blog-publish.path`、`aier-blog-publish.service` | 监听请求目录并调用固定的发布助手。后台进程无需通用 sudo 权限 |
+
+系统升级走[日常升级](deployment.md#日常升级)，同时更换前后台并从已发布快照重新渲染。后台内容发布默认使用 `render-delta`，无有效基线时完整渲染。发布台显示实际模式、耗时、输出数量和回退原因。服务端 `BLOG_CONTENT_PUBLISH_MODE` 还可设为 `render-all` 或 `legacy-build`。Markdown 会保留受支持的静态 HTML，拒绝活动脚本和不支持的标签。
+
+请单独备份服务配置、数据库、持久目录和已发布快照。代码归档不包含它们。公开版本通常保留最近五份，另保护正在使用和回滚所需的版本。图片回收站保留 30 天，服务启动时清理过期项。
+
+## 常见问题
+
+| 症状 | 先检查 |
+| --- | --- |
+| 登录返回 401 | 使用 `er-` Key，核对列表中的前缀、有效期和吊销状态。登录失败不会区分这些原因 |
+| 本机 Key 无法登录服务器 | 比对 `Admin database:` 和目标实例的数据目录。到目标服务器重新创建 Key，切勿用本机数据库覆盖服务器 |
+| 可读但保存时提示来源校验失败 | 检查 `ADMIN_PUBLIC_ORIGIN` 是否与浏览器地址完全一致，以及反向代理的转发头。重新登录后重试 |
+| 显示维护中或升级中断 | 先看[旧站首次升级与恢复](deployment.md#旧站首次升级与恢复)，保留现场和快照 |
+| 页面无法打开或发布无进度 | 在服务器上检查下列状态、回环接口与日志，再检查证书及 Nginx |
+
+```sh
+systemctl is-active nginx aier-blog-admin.service aier-blog-publish.path
+curl -fsS http://127.0.0.1:4310/api/health
+sudo nginx -t
+sudo journalctl -u aier-blog-admin.service -n 80 --no-pager
+sudo journalctl -u aier-blog-publish.service -n 80 --no-pager
 ```
-
-Run `nginx -t` before reload. The admin virtual host disables proxy buffering so SSE build and publish logs arrive immediately.
-
-## Initial content migration
-
-1. Back up the existing private content before changing services.
-2. Deploy the code with an empty persistent content tree.
-3. Create a permanent Owner `er-` Key through SSH against `/var/lib/aier-blog`.
-4. Sign in at `https://admin.blog.reaier.top` and upload a full ZIP through **Backups**.
-5. Validate the candidate, confirm apply, and inspect representative posts with the side-effect-free instant preview.
-6. Start a publish job only after content review. Until the publish succeeds, leave the previous static `current` link untouched.
-
-Full backups contain only `blog/`, `clips/`, `images/`, `redirects.json`, the versioned manifest, and SHA-256 values. They deliberately exclude Administrator Keys, AI Keys, legacy password/TOTP material, sessions, audit data, and history blobs.
-
-## Code upgrade and public publishing
-
-Always exercise the local workflow first:
-
-```powershell
-npm run upgrade -- --dry-run
-```
-
-A formal `npm run upgrade` creates a source archive, installs locked dependencies, builds the React admin and the internal Astro Node renderer, performs required persistent-content migrations and validation, atomically switches `/opt/aier-blog/current`, and restarts the admin service. It also renders and switches `/var/www/aier-blog/current` using only the last successfully published content snapshot. Pending editor changes are never included. A legacy installation can initialize its snapshot only when editor content exactly matches the live content hash; otherwise review and publish from the existing admin first.
-
-No additional admin publish is needed after a system upgrade. Use **Publish** only for new article, image, clip and redirect changes. Successful switches retain root-only content snapshots outside the web root at `/var/lib/aier-blog-published/<public-release>/`; include these in private backups. The installer updates the fixed helpers automatically, shares `/run/lock/aier-blog-deployment.lock` with content switching, and rejects stale builds. Admin writes return 503 during upgrade. Failure restores the public release/redirects, code, helpers and migrated editor content. See the deployment guide for recovery after process termination and first-time migration.
-
-The Publish page shows the effective mode, output counts, fallback reason, and stage durations. Normal jobs use the sealed renderer without launching Astro, Vite, or npm. `BLOG_CONTENT_PUBLISH_MODE` is a server-side setting: `render-delta` is the default, with `render-all` and `legacy-build` available as explicit overrides. The first publish, or one with a missing, incompatible, or damaged baseline, falls back to a full **render**, not a rebuild. The Markdown pipeline preserves inert inline HTML and rejects active or unsupported HTML instead of silently rewriting articles.
-
-## Operations
-
-- View admin logs: `journalctl -u aier-blog-admin.service`.
-- View release-helper logs: `journalctl -u aier-blog-publish.service`.
-- Validate service health locally: `curl -fsS http://127.0.0.1:4310/api/health`.
-- Keep `/etc/aier-blog/admin.env`, `/var/lib/aier-blog/state/admin.sqlite`, content, trash, history, and jobs out of code deployment archives.
-- Image trash is retained for 30 days and cleaned on service startup.
-- Successful public switches retain the five newest static release directories.
-- Use the management UI to inspect the immutable content hash and full build log before and after every release.
-
-## AI and automation access
-
-Machine clients use scoped `ai-...` Bearer tokens instead of browser cookies or CSRF tokens. Create and revoke tokens from **API 与安全** in the management UI. The protected OpenAPI 3.1 document is available at `/api/v1/openapi.json`. Machine clients cannot publish, delete, restore, migrate slugs, manage backups, or administer credentials. See [AI REST API usage](ai-api.md).
