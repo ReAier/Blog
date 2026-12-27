@@ -22,5 +22,8 @@ src/content/redirects.json
 
 # Local isolated feature workspaces
 .worktrees/
+.pnpm-store/
+.superpowers/brainstorm/.last-*
+.superpowers/brainstorm/*/state/
 
 .admin-data/

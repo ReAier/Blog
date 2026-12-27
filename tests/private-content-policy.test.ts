@@ -14,6 +14,21 @@ const placeholders = [
 ];
 
 describe('private content repository policy', () => {
+  it.skipIf(process.env.BLOG_BUILD_SNAPSHOT === '1')('keeps deployment targets and local tool state out of new checkouts', async () => {
+    const paths = [
+      '.deploy-targets/demo.json', '.pnpm-store/v11/index.db',
+      '.superpowers/brainstorm/.last-port', '.superpowers/brainstorm/.last-token',
+      '.superpowers/brainstorm/preview/state/server-info',
+    ];
+    const { stdout } = await execFileAsync('git', ['check-ignore', '--no-index', '--', ...paths], { cwd: root });
+    expect(stdout.trim().split(/\r?\n/).sort()).toEqual(paths.sort());
+    const tracked = await execFileAsync('git', [
+      'ls-files', '--', '.deploy-targets', '.pnpm-store', '.superpowers/brainstorm/.last-*',
+      '.superpowers/brainstorm/*/state/*',
+    ], { cwd: root });
+    expect(tracked.stdout).toBe('');
+  });
+
   it('ignores authored content while retaining directory placeholders', async () => {
     const ignore = await read('.gitignore');
 
